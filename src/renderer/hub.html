@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>POE2 Build HUD</title>
+  <link rel="stylesheet" href="hub.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Minimal Left Icon Rail -->
+    <aside class="rail">
+      <div class="brand">⚡</div>
+      <nav class="nav">
+        <button class="nav-btn active" data-tab="build" title="Build">
+          <span class="ico">⚔</span>
+          <span>Build</span>
+        </button>
+        <button class="nav-btn" data-tab="import" title="Importar">
+          <span class="ico">🌐</span>
+          <span>Import</span>
+        </button>
+        <button class="nav-btn" data-tab="filter" title="Filtro">
+          <span class="ico">🎯</span>
+          <span>Filtro</span>
+        </button>
+        <button class="nav-btn" data-tab="live" title="Live">
+          <span class="ico">📡</span>
+          <span>Live</span>
+        </button>
+      </nav>
+      <div class="rail-bottom">
+        <button id="btnToggleHud" class="nav-btn" title="Alt+H">
+          <span class="ico">👁</span>
+          <span>HUD</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main">
+      <!-- Compact Header -->
+      <header class="header">
+        <div class="head-left">
+          <select id="buildSelect" class="select"></select>
+          <span id="charBadge" class="pill pill-em">LV 1</span>
+          <span id="actBadge" class="pill pill-dim">--</span>
+        </div>
+        <div class="head-right">
+          <div id="phaseTabs" class="seg-group"></div>
+          <button id="btnQuickFilter" class="btn btn-em">⚡ Filtro</button>
+        </div>
+      </header>
+
+      <!-- TAB 1: BUILD MATRIX (Zero prose) -->
+      <section id="tab-build" class="tab active">
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <span>💎 SKILLS</span>
+              <span id="skillCount" class="pill pill-cyan">0</span>
+            </div>
+            <div id="skillsMatrix" class="stack"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <span>🛡 GEAR &amp; STATS</span>
+              <span id="phaseLabel" class="pill pill-gold">LV 1-21</span>
+            </div>
+            <div id="gearMatrix" class="stack"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: IMPORT (Mobalytics WebView + Paste) -->
+      <section id="tab-import" class="tab">
+        <div class="panel">
+          <div class="panel-head">
+            <span>🌐 MOBALYTICS</span>
+            <button id="btnOpenPreset" class="btn btn-ghost">Reset Preset</button>
+          </div>
+          <div class="row">
+            <input
+              id="urlInput"
+              class="input"
+              type="url"
+              value="https://mobalytics.gg/poe-2/builds/acidic-concoction-pathfinder"
+              placeholder="https://mobalytics.gg/poe-2/builds/..."
+            />
+            <button id="btnOpenBrowser" class="btn btn-em">🌐 Abrir</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <span>📋 JSON / TEXTO</span>
+            <button id="btnImportPaste" class="btn btn-cyan">⬇ Importar</button>
+          </div>
+          <textarea
+            id="pasteInput"
+            class="textarea"
+            placeholder='{"name":"..."}  |  Viper Strike: Brutality, Swift Affliction'
+          ></textarea>
+          <div id="importStatus" class="status-line"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: FILTERBLADE HYBRID SYNC -->
+      <section id="tab-filter" class="tab">
+        <div class="tiles-3">
+          <div class="tile">
+            <span class="tile-k">BASE</span>
+            <span id="filterBase" class="tile-v">--</span>
+          </div>
+          <div class="tile">
+            <span class="tile-k">SAÍDA</span>
+            <span class="tile-v accent">POE2_BuildHud.filter</span>
+          </div>
+          <div class="tile">
+            <span class="tile-k">FASE</span>
+            <span id="filterPhase" class="tile-v gold">--</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <span>🎯 REGRAS ATIVAS</span>
+            <div class="row-tight">
+              <button id="btnOpenFilterDir" class="btn btn-ghost">📂</button>
+              <button id="btnGenerateFilter" class="btn btn-em">⚡ Gerar Filtro</button>
+            </div>
+          </div>
+          <div id="filterPreview" class="pill-cloud"></div>
+          <div id="filterStatus" class="status-line"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: LIVE MONITOR -->
+      <section id="tab-live" class="tab">
+        <div class="panel">
+          <div class="panel-head">
+            <div class="row-tight">
+              <span id="liveIndicator" class="dot"></span>
+              <span>CLIENT.TXT</span>
+            </div>
+            <button id="btnPickLog" class="btn btn-ghost">📂</button>
+          </div>
+          <div id="logPathLabel" class="mono-path">--</div>
+        </div>
+
+        <div class="panel grow">
+          <div class="panel-head">
+            <span>📡 EVENTOS</span>
+            <div class="row-tight">
+              <span class="kbd">Ctrl+C</span>
+              <span class="kbd">Alt+H</span>
+              <span class="kbd">Alt+L</span>
+            </div>
+          </div>
+          <div id="eventFeed" class="feed"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="hub.js"></script>
+</body>
+</html>

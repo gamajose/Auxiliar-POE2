@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>POE2 HUD</title>
+  <link rel="stylesheet" href="overlay.css" />
+</head>
+<body>
+  <div id="hud" class="hud">
+    <!-- Compact Top Status Strip -->
+    <div class="top-bar">
+      <div class="left-group">
+        <span id="liveDot" class="dot" title="Client.txt"></span>
+        <span id="buildShort" class="build-tag">Pathfinder</span>
+        <span id="levelPill" class="pill pill-em">LV 1</span>
+        <span id="phasePill" class="pill pill-gold">A1-2</span>
+        <span id="zonePill" class="pill pill-dim">--</span>
+        <span id="passivePill" class="pill pill-cyan" title="Passivas">✦ 0</span>
+      </div>
+      <div class="right-group">
+        <button id="btnSound" class="icon-btn active" title="Som">🔊</button>
+        <button id="btnLock" class="icon-btn" title="Alt+L">🔓</button>
+        <button id="btnHub" class="icon-btn" title="Config">⚙</button>
+        <button id="btnHide" class="icon-btn" title="Alt+H">✕</button>
+      </div>
+    </div>
+
+    <!-- Active Phase Skills Strip -->
+    <div id="skillsStrip" class="skills-strip"></div>
+
+    <!-- Support Chips for Selected Skill -->
+    <div id="supportsStrip" class="supports-strip hidden"></div>
+
+    <!-- Real-time Ctrl+C Evaluation Card -->
+    <div id="evalCard" class="eval-card hidden">
+      <div class="score-ring" id="scoreRing">
+        <svg viewBox="0 0 44 44">
+          <circle class="ring-bg" cx="22" cy="22" r="18"></circle>
+          <circle class="ring-fg" id="ringFg" cx="22" cy="22" r="18"></circle>
+        </svg>
+        <span id="scoreValue" class="score-val">92</span>
+      </div>
+      <div class="eval-body">
+        <div class="eval-head">
+          <span id="evalName" class="eval-name">--</span>
+          <span id="evalBadge" class="badge">--</span>
+        </div>
+        <div class="eval-sub">
+          <span id="evalSlot" class="slot-tag">--</span>
+          <div id="evalTags" class="tag-row"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="overlay.js"></script>
+</body>
+</html>

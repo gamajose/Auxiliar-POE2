@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>Mobalytics</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0c1018;
+      color: #f1f5f9;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      height: 50px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      overflow: hidden;
+    }
+    input {
+      flex: 1;
+      background: #141b27;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 7px;
+      color: #f1f5f9;
+      padding: 6px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+    button {
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 7px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      background: #1a2333;
+      color: #e2e8f0;
+    }
+    .capture {
+      background: linear-gradient(135deg, #059669, #10b981);
+      border-color: rgba(16,185,129,0.5);
+      color: #03150e;
+    }
+    .status {
+      font-size: 11px;
+      font-weight: 700;
+      color: #34d399;
+      min-width: 70px;
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+  <button id="btnReload" title="Recarregar">↻</button>
+  <input id="urlBox" type="url" placeholder="https://mobalytics.gg/poe-2/builds/..." />
+  <button id="btnGo">Ir</button>
+  <button id="btnCapture" class="capture">⬇ Capturar Build</button>
+  <span id="status" class="status"></span>
+  <script src="browser-bar.js"></script>
+</body>
+</html>
