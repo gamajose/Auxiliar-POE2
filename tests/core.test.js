@@ -1,0 +1,128 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { DEFAULT_BUILD } = require('../src/core/default-build');
+const { parseLogLine } = require('../src/core/client-watcher');
+const { evaluateClipboardItem } = require('../src/core/item-evaluator');
+const { generateHybridFilter } = require('../src/core/filter-generator');
+const { parseImportedPayload } = require('../src/core/mobalytics-importer');
+
+test('parseLogLine handles PT-BR level up, zone, and passive allocation', () => {
+  const lv = parseLogLine('2026/12/12 13:30:25 20138828 3ef23181 [INFO Client 8720] : Kurtocombain (Patrulheira) chegou ao nível 10');
+  assert.deepEqual(lv, { type: 'level', character: 'Kurtocombain', charClass: 'Patrulheira', level: 10 });
+
+  const zone = parseLogLine('2026/12/15 09:12:22 92300375 2caa05ff [DEBUG Client 7620] Generating level 7 area "G1_7" with seed 1111578947');
+  assert.equal(zone.type, 'zone');
+  assert.equal(zone.act, 'A1');
+  assert.equal(zone.areaLevel, 7);
+
+  const pas = parseLogLine('2026/12/12 13:08:12 18805187 f4ab5b1d [INFO Client 8720] Successfully allocated passive skill id: exploiting_elemental_ailments10, name: Feridas Perversas');
+  assert.equal(pas.type, 'passive');
+  assert.equal(pas.passiveId, 'exploiting_elemental_ailments10');
+});
+
+test('evaluateClipboardItem scores PT-BR Dagger as MATCH and Moon Dagger as SKIP', () => {
+  const goodDagger = [
+    'Classe do Item: Adagas',
+    'Raridade: Raro',
+    'Presa Venenosa',
+    'Adaga de Vidro',
+    '--------',
+    'Nível do Item: 14',
+    '--------',
+    'Adiciona 12 a 24 de Dano Físico',
+    '14% de aumento na Velocidade de Ataque',
+    '28% de aumento na Magnitude de Veneno'
+  ].join('\n');
+
+  const res = evaluateClipboardItem(goodDagger, DEFAULT_BUILD, 10);
+  assert.equal(res.verdict, 'MATCH');
+  assert.ok(res.score >= 70);
+  assert.ok(res.matchedTags.includes('+Físico'));
+  assert.ok(res.matchedTags.includes('+Veneno'));
+
+  const moonDagger = [
+    'Item Class: Daggers',
+    'Rarity: Rare',
+    'Lunar Fang',
+    'Moon Dagger',
+    '--------',
+    'Adds 20 to 40 Physical Damage'
+  ].join('\n');
+
+  const bad = evaluateClipboardItem(moonDagger, DEFAULT_BUILD, 30);
+  assert.equal(bad.verdict, 'SKIP');
+  assert.equal(bad.badge, 'BASE EVITADA');
+});
+
+test('evaluateClipboardItem matches PT-BR active and future skill/support gems', () => {
+  const viperGem = [
+    'Classe do Item: Gemas de Habilidade',
+    'Raridade: Gema',
+    'Golpe da Víbora',
+    '--------',
+    'Nível: 4'
+  ].join('\n');
+
+  const active = evaluateClipboardItem(viperGem, DEFAULT_BUILD, 10);
+  assert.equal(active.verdict, 'MATCH');
+  assert.equal(active.badge, 'SKILL ATIVA');
+
+  const acidicGem = [
+    'Classe do Item: Gemas de Habilidade',
+    'Raridade: Gema',
+    'Mistura Ácida',
+    '--------',
+    'Nível: 1'
+  ].join('\n');
+
+  const future = evaluateClipboardItem(acidicGem, DEFAULT_BUILD, 10);
+  assert.equal(future.verdict, 'FUTURE');
+  assert.match(future.badge, /GUARDAR/);
+});
+
+test('generateHybridFilter strips OnlineFilter headers and prepends build rules', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poe2-hud-test-'));
+  const onlineDir = path.join(tmpDir, 'OnlineFilters');
+  fs.mkdirSync(onlineDir, { recursive: true });
+  const fakeBase = path.join(onlineDir, 'YeJoMKtR');
+  fs.writeFileSync(fakeBase, [
+    '#Online Item Filter',
+    '#name:Filtro Comeco',
+    '#hash:abc123',
+    '# Base Filter Start',
+    'Show',
+    '    Class == "Currency"',
+    '    SetFontSize 40',
+    ' '.repeat(1200)
+  ].join('\n'), 'utf8');
+
+  const res = generateHybridFilter(DEFAULT_BUILD, 10, { docsDir: tmpDir });
+  assert.equal(res.ok, true);
+  assert.equal(res.baseName, 'YeJoMKtR');
+
+  const out = fs.readFileSync(res.outputPath, 'utf8');
+  assert.ok(!out.includes('#Online Item Filter'));
+  assert.ok(out.includes('POE2 BUILD HUD :: Acidic Concoction Pathfinder'));
+  assert.ok(out.includes('Class == "Daggers" "Bows"'));
+  assert.ok(out.includes('# Base Filter Start'));
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('parseImportedPayload converts pasted text guide into valid build schema', () => {
+  const txt = [
+    'Acidic Concoction: Swift Affliction, Concentrated Effect',
+    'Viper Strike: Brutality, Escalating Poison',
+    'Uses Daggers with physical damage, attack speed, maximum life, elemental resistance'
+  ].join('\n');
+
+  const b = parseImportedPayload(txt, { title: 'Custom Poison Pathfinder' });
+  assert.equal(b.ascendancy, 'Pathfinder');
+  assert.ok(b.phases.length >= 1);
+  assert.equal(b.phases[0].skills[0].name, 'Acidic Concoction');
+});
