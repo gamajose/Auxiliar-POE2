@@ -39,6 +39,7 @@ let mobaBarView = null;
 let mobaPageView = null;
 let clipboardTimer = null;
 let lastClipText = '';
+let preferredGearSlot = null;
 
 function getEffectiveLevel() {
   const settings = store.getSettings();
@@ -93,6 +94,7 @@ function getFullState() {
     build,
     live,
     settings: store.getSettings(),
+    equippedGear: store.getEquippedGear(),
     filterInfo: getFilterInfo(),
     plannerInfo: getPlannerInfo(),
     passiveProgress: computePassiveProgress(build, live ? live.passives : [])
@@ -113,8 +115,8 @@ function createOverlayWindow() {
   const saved = store.getSettings().overlayBounds;
 
   overlayWin = new BrowserWindow({
-    width: 470,
-    height: 230,
+    width: 500,
+    height: 245,
     x: saved && Number.isFinite(saved.x) ? saved.x : workArea.x + 18,
     y: saved && Number.isFinite(saved.y) ? saved.y : workArea.y + 18,
     transparent: true,
@@ -159,10 +161,10 @@ function createHubWindow() {
   }
 
   hubWin = new BrowserWindow({
-    width: 880,
-    height: 590,
-    minWidth: 740,
-    minHeight: 480,
+    width: 1000,
+    height: 680,
+    minWidth: 840,
+    minHeight: 560,
     backgroundColor: '#080b10',
     autoHideMenuBar: true,
     title: 'POE2 Build HUD',
@@ -309,6 +311,13 @@ function startClipboardMonitor() {
 
       const result = evaluateClipboardItem(current, store.getActiveBuild(), getEffectiveLevel());
       if (result) {
+        if (store.getSettings().autoCaptureGear !== false && result.slotId) {
+          const savedSlot = store.saveEquippedItem(result, preferredGearSlot);
+          if (savedSlot) {
+            result.savedSlot = savedSlot;
+            broadcast('state:update', getFullState());
+          }
+        }
         if (overlayWin && !overlayWin.isDestroyed() && !overlayWin.isVisible()) {
           overlayWin.showInactive();
         }
@@ -367,6 +376,23 @@ function registerIpc() {
       shell.openPath(dir);
     }
     return { ok: Boolean(dir) };
+  });
+
+  ipcMain.handle('gear:clearSlot', (_e, slotId) => {
+    store.clearEquippedSlot(slotId);
+    broadcast('state:update', getFullState());
+    return { ok: true };
+  });
+
+  ipcMain.handle('gear:clearAll', () => {
+    store.clearAllEquippedGear();
+    broadcast('state:update', getFullState());
+    return { ok: true };
+  });
+
+  ipcMain.handle('gear:selectSlot', (_e, slotId) => {
+    preferredGearSlot = slotId || null;
+    return { ok: true };
   });
 
   ipcMain.handle('planner:importFile', async () => {

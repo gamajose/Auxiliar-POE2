@@ -2,40 +2,46 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
   <title>POE2 Build HUD</title>
   <link rel="stylesheet" href="hub.css" />
 </head>
 <body>
   <div class="app">
-    <!-- Minimal Left Icon Rail -->
+    <!-- Left Icon Rail (Real PoE 2 Assets + Crisp SVGs) -->
     <aside class="rail">
-      <div class="brand">⚡</div>
+      <div class="brand-avatar" title="Pathfinder · POE2 Build HUD">
+        <img src="assets/icons/asc-pathfinder.webp" alt="Pathfinder" />
+      </div>
       <nav class="nav">
-        <button class="nav-btn active" data-tab="build" title="Build">
-          <span class="ico">⚔</span>
-          <span>Build</span>
+        <button class="nav-btn active" data-tab="gear" title="Meu Set &amp; Equipamentos">
+          <img class="nav-img" src="assets/icons/slot-body.webp" alt="Set" />
+          <span>Meu Set</span>
+        </button>
+        <button class="nav-btn" data-tab="skills" title="Skills &amp; Gemas">
+          <img class="nav-img" src="assets/icons/skill-acidic-concoction.webp" alt="Skills" />
+          <span>Skills</span>
         </button>
         <button class="nav-btn" data-tab="tree" title="Árvore de Passivas (Build Planner)">
-          <span class="ico">🌳</span>
+          <img class="nav-img" src="assets/icons/passive-tree.webp" alt="Árvore" />
           <span>Árvore</span>
         </button>
-        <button class="nav-btn" data-tab="import" title="Importar">
-          <span class="ico">🌐</span>
-          <span>Import</span>
-        </button>
-        <button class="nav-btn" data-tab="filter" title="Filtro">
-          <span class="ico">🎯</span>
+        <button class="nav-btn" data-tab="filter" title="Filtro de Loot">
+          <img class="nav-img" src="assets/icons/currency-divine.webp" alt="Filtro" />
           <span>Filtro</span>
         </button>
-        <button class="nav-btn" data-tab="live" title="Live">
-          <span class="ico">📡</span>
+        <button class="nav-btn" data-tab="import" title="Importar Build">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Import</span>
+        </button>
+        <button class="nav-btn" data-tab="live" title="Monitor ao Vivo">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
           <span>Live</span>
         </button>
       </nav>
       <div class="rail-bottom">
-        <button id="btnToggleHud" class="nav-btn" title="Alt+H">
-          <span class="ico">👁</span>
+        <button id="btnToggleHud" class="nav-btn" title="Mostrar/Ocultar Overlay (Alt+H)">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
           <span>HUD</span>
         </button>
       </div>
@@ -52,33 +58,63 @@
         </div>
         <div class="head-right">
           <div id="phaseTabs" class="seg-group"></div>
-          <button id="btnQuickTree" class="btn btn-cyan" title="Sincronizar caminho na Árvore do PoE 2 (.build)">🌳 Árvore</button>
-          <button id="btnQuickFilter" class="btn btn-em">⚡ Filtro</button>
+          <button id="btnQuickTree" class="btn btn-cyan" title="Sincronizar caminho na Árvore do PoE 2 (.build)">
+            <img class="btn-ico" src="assets/icons/passive-tree.webp" alt="" />
+            <span>Árvore</span>
+          </button>
+          <button id="btnQuickFilter" class="btn btn-em" title="Gerar Filtro Híbrido FilterBlade">
+            <img class="btn-ico" src="assets/icons/currency-divine.webp" alt="" />
+            <span>Filtro</span>
+          </button>
         </div>
       </header>
 
-      <!-- TAB 1: BUILD MATRIX (Zero prose) -->
-      <section id="tab-build" class="tab active">
-        <div class="grid-2">
-          <div class="panel">
-            <div class="panel-head">
-              <span>💎 SKILLS</span>
-              <span id="skillCount" class="pill pill-cyan">0</span>
+      <!-- TAB 1: MEU SET (Visual PoE 2 Equipment Paperdoll + Slot Attribute Inspector) -->
+      <section id="tab-gear" class="tab active">
+        <div class="set-summary-bar">
+          <div class="set-summary-left">
+            <div class="set-score-pill">
+              <span class="set-score-label">MEU SET</span>
+              <strong id="setVerifiedCount">0 / 10</strong>
+              <span id="setAvgScore" class="pill pill-dim">--</span>
             </div>
-            <div id="skillsMatrix" class="stack"></div>
+            <span class="set-tip">
+              No PoE 2: abra o inventário (<span class="kbd">I</span>), passe o mouse no item e aperte <span class="kbd">Ctrl+C</span> para validar o slot automaticamente.
+            </span>
           </div>
+          <button id="btnClearAllGear" class="btn btn-ghost">Limpar Set</button>
+        </div>
 
-          <div class="panel">
+        <div class="gear-workspace">
+          <!-- Left: Visual Paperdoll Grid -->
+          <div class="panel paperdoll-panel">
             <div class="panel-head">
-              <span>🛡 GEAR &amp; STATS</span>
+              <span>EQUIPAMENTO DA BUILD</span>
               <span id="phaseLabel" class="pill pill-gold">LV 1-21</span>
             </div>
-            <div id="gearMatrix" class="stack"></div>
+            <div id="paperdollGrid" class="paperdoll-grid"></div>
+            <div id="uniquesBar" class="uniques-bar hidden"></div>
+          </div>
+
+          <!-- Right: Selected Slot Inspector -->
+          <div class="panel inspector-panel">
+            <div id="slotInspector" class="inspector-body"></div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 1B: PASSIVE TREE / IN-GAME BUILD PLANNER -->
+      <!-- TAB 2: SKILLS & SUPPORTS (Real 4K Skill Icons) -->
+      <section id="tab-skills" class="tab">
+        <div class="panel grow">
+          <div class="panel-head">
+            <span>GEMAS DE HABILIDADE &amp; SUPORTES DA FASE</span>
+            <span id="skillCount" class="pill pill-cyan">0 skills</span>
+          </div>
+          <div id="skillsMatrix" class="skills-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PASSIVE TREE / IN-GAME BUILD PLANNER -->
       <section id="tab-tree" class="tab">
         <div class="tiles-3">
           <div class="tile">
@@ -97,11 +133,11 @@
 
         <div class="panel">
           <div class="panel-head">
-            <span>🌳 CAMINHO NA ÁRVORE DO JOGO</span>
+            <span>CAMINHO NA ÁRVORE DO JOGO</span>
             <div class="row-tight">
-              <button id="btnImportBuildFile" class="btn btn-ghost">📥 Importar .build</button>
-              <button id="btnOpenPlannerDir" class="btn btn-ghost" title="Abrir pasta BuildPlanner">📂</button>
-              <button id="btnSyncPlanner" class="btn btn-em">🌳 Sincronizar Árvore</button>
+              <button id="btnImportBuildFile" class="btn btn-ghost">Importar .build</button>
+              <button id="btnOpenPlannerDir" class="btn btn-ghost" title="Abrir pasta BuildPlanner">Pasta</button>
+              <button id="btnSyncPlanner" class="btn btn-em">Sincronizar Árvore</button>
             </div>
           </div>
           <div class="hint-banner">
@@ -112,50 +148,14 @@
 
         <div class="panel grow">
           <div class="panel-head">
-            <span>✦ NOTABLES &amp; ASCENDANCY POR FASE</span>
+            <span>NOTABLES &amp; ASCENDANCY POR FASE</span>
             <span id="treeDirBadge" class="pill pill-dim">--</span>
           </div>
           <div id="treePhasesMatrix" class="stack"></div>
         </div>
       </section>
 
-      <!-- TAB 2: IMPORT (Mobalytics WebView + Paste) -->
-      <section id="tab-import" class="tab">
-        <div class="panel">
-          <div class="panel-head">
-            <span>🌐 MOBALYTICS</span>
-            <div class="row-tight">
-              <button id="btnImportBuildFile2" class="btn btn-cyan">📥 Arquivo .build</button>
-              <button id="btnOpenPreset" class="btn btn-ghost">Reset Preset</button>
-            </div>
-          </div>
-          <div class="row">
-            <input
-              id="urlInput"
-              class="input"
-              type="url"
-              value="https://mobalytics.gg/poe-2/builds/acidic-concoction-pathfinder"
-              placeholder="https://mobalytics.gg/poe-2/builds/..."
-            />
-            <button id="btnOpenBrowser" class="btn btn-em">🌐 Abrir</button>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head">
-            <span>📋 JSON / TEXTO</span>
-            <button id="btnImportPaste" class="btn btn-cyan">⬇ Importar</button>
-          </div>
-          <textarea
-            id="pasteInput"
-            class="textarea"
-            placeholder='{"name":"..."}  |  Viper Strike: Brutality, Swift Affliction'
-          ></textarea>
-          <div id="importStatus" class="status-line"></div>
-        </div>
-      </section>
-
-      <!-- TAB 3: FILTERBLADE HYBRID SYNC -->
+      <!-- TAB 4: FILTERBLADE HYBRID SYNC -->
       <section id="tab-filter" class="tab">
         <div class="tiles-3">
           <div class="tile">
@@ -174,10 +174,10 @@
 
         <div class="panel">
           <div class="panel-head">
-            <span>🎯 REGRAS ATIVAS</span>
+            <span>REGRAS ATIVAS NO FILTRO</span>
             <div class="row-tight">
-              <button id="btnOpenFilterDir" class="btn btn-ghost">📂</button>
-              <button id="btnGenerateFilter" class="btn btn-em">⚡ Gerar Filtro</button>
+              <button id="btnOpenFilterDir" class="btn btn-ghost">Pasta</button>
+              <button id="btnGenerateFilter" class="btn btn-em">Gerar Filtro</button>
             </div>
           </div>
           <div id="filterPreview" class="pill-cloud"></div>
@@ -185,7 +185,43 @@
         </div>
       </section>
 
-      <!-- TAB 4: LIVE MONITOR -->
+      <!-- TAB 5: IMPORT (Mobalytics WebView + .build + Paste) -->
+      <section id="tab-import" class="tab">
+        <div class="panel">
+          <div class="panel-head">
+            <span>MOBALYTICS / ARQUIVO .BUILD</span>
+            <div class="row-tight">
+              <button id="btnImportBuildFile2" class="btn btn-cyan">Importar .build</button>
+              <button id="btnOpenPreset" class="btn btn-ghost">Reset Preset</button>
+            </div>
+          </div>
+          <div class="row">
+            <input
+              id="urlInput"
+              class="input"
+              type="url"
+              value="https://mobalytics.gg/poe-2/builds/acidic-concoction-pathfinder"
+              placeholder="https://mobalytics.gg/poe-2/builds/..."
+            />
+            <button id="btnOpenBrowser" class="btn btn-em">Abrir Mobalytics</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <span>COLAR JSON / .BUILD / TEXTO</span>
+            <button id="btnImportPaste" class="btn btn-cyan">Importar</button>
+          </div>
+          <textarea
+            id="pasteInput"
+            class="textarea"
+            placeholder='{"name":"..."}  |  Viper Strike: Brutality, Swift Affliction'
+          ></textarea>
+          <div id="importStatus" class="status-line"></div>
+        </div>
+      </section>
+
+      <!-- TAB 6: LIVE MONITOR -->
       <section id="tab-live" class="tab">
         <div class="panel">
           <div class="panel-head">
@@ -193,14 +229,14 @@
               <span id="liveIndicator" class="dot"></span>
               <span>CLIENT.TXT</span>
             </div>
-            <button id="btnPickLog" class="btn btn-ghost">📂</button>
+            <button id="btnPickLog" class="btn btn-ghost">Selecionar</button>
           </div>
           <div id="logPathLabel" class="mono-path">--</div>
         </div>
 
         <div class="panel grow">
           <div class="panel-head">
-            <span>📡 EVENTOS</span>
+            <span>EVENTOS EM TEMPO REAL</span>
             <div class="row-tight">
               <span class="kbd">Ctrl+C</span>
               <span class="kbd">Alt+H</span>
@@ -213,6 +249,7 @@
     </main>
   </div>
 
+  <script src="poe-icons.js"></script>
   <script src="hub.js"></script>
 </body>
 </html>

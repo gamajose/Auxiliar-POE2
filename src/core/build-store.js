@@ -25,10 +25,12 @@ class BuildStore {
     return {
       activeBuildId: DEFAULT_BUILD.id,
       builds: [DEFAULT_BUILD],
+      equippedGear: {},
       settings: {
         soundEnabled: true,
         autoSyncFilter: false,
         autoSyncPlanner: true,
+        autoCaptureGear: true,
         customLogPath: '',
         overlayBounds: null,
         locked: false,
@@ -41,6 +43,12 @@ class BuildStore {
     if (!parsed.settings) parsed.settings = {};
     if (typeof parsed.settings.autoSyncPlanner === 'undefined') {
       parsed.settings.autoSyncPlanner = true;
+    }
+    if (typeof parsed.settings.autoCaptureGear === 'undefined') {
+      parsed.settings.autoCaptureGear = true;
+    }
+    if (!parsed.equippedGear || typeof parsed.equippedGear !== 'object') {
+      parsed.equippedGear = {};
     }
     const preset = parsed.builds.find((b) => b && b.id === DEFAULT_BUILD.id);
     if (preset && Array.isArray(preset.phases)) {
@@ -102,6 +110,69 @@ class BuildStore {
     this.data.settings = { ...this.data.settings, ...patch };
     this.save();
     return this.getSettings();
+  }
+
+  getEquippedGear() {
+    return { ...(this.data.equippedGear || {}) };
+  }
+
+  saveEquippedItem(evalResult, preferredSlotId) {
+    if (!evalResult || !evalResult.slotId || evalResult.kind === 'skill' || evalResult.kind === 'support' || evalResult.kind === 'gem') {
+      return null;
+    }
+    if (!this.data.equippedGear) this.data.equippedGear = {};
+
+    let targetSlot = evalResult.slotId;
+    if (targetSlot === 'ring') {
+      if (preferredSlotId === 'ring1' || preferredSlotId === 'ring2') {
+        targetSlot = preferredSlotId;
+      } else {
+        const r1 = this.data.equippedGear.ring1;
+        const r2 = this.data.equippedGear.ring2;
+        if (!r1 || r1.name === evalResult.name) {
+          targetSlot = 'ring1';
+        } else if (!r2 || r2.name === evalResult.name) {
+          targetSlot = 'ring2';
+        } else {
+          targetSlot = (r1.evaluatedAt || 0) <= (r2.evaluatedAt || 0) ? 'ring1' : 'ring2';
+        }
+      }
+    }
+
+    const validSlots = new Set(['weapon', 'offhand', 'helmet', 'body', 'gloves', 'boots', 'amulet', 'ring1', 'ring2', 'belt', 'flask']);
+    if (!validSlots.has(targetSlot)) return null;
+
+    this.data.equippedGear[targetSlot] = {
+      slotId: targetSlot,
+      name: evalResult.name,
+      baseType: evalResult.baseType || '',
+      rarity: evalResult.rarity || '',
+      itemLevel: evalResult.itemLevel || null,
+      slot: evalResult.slot || '',
+      verdict: evalResult.verdict,
+      score: evalResult.score,
+      badge: evalResult.badge,
+      matchedTags: evalResult.matchedTags || [],
+      missingTags: evalResult.missingTags || [],
+      statChecks: evalResult.statChecks || [],
+      evaluatedAt: Date.now()
+    };
+    this.save();
+    return targetSlot;
+  }
+
+  clearEquippedSlot(slotId) {
+    if (this.data.equippedGear && this.data.equippedGear[slotId]) {
+      delete this.data.equippedGear[slotId];
+      this.save();
+    }
+    return this.getEquippedGear();
+  }
+
+  clearAllEquippedGear() {
+    this.data.equippedGear = {};
+    this.save();
+    return {};
   }
 }
 

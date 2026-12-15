@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
   <title>POE2 HUD</title>
   <link rel="stylesheet" href="overlay.css" />
 </head>
@@ -11,32 +11,49 @@
     <!-- Compact Top Status Strip -->
     <div class="top-bar">
       <div class="left-group">
-        <span id="liveDot" class="dot" title="Client.txt"></span>
+        <div class="hud-avatar">
+          <img src="assets/icons/asc-pathfinder.webp" alt="Pathfinder" />
+          <span id="liveDot" class="dot" title="Client.txt"></span>
+        </div>
         <span id="buildShort" class="build-tag">Pathfinder</span>
         <span id="levelPill" class="pill pill-em">LV 1</span>
         <span id="phasePill" class="pill pill-gold">A1-2</span>
         <span id="zonePill" class="pill pill-dim">--</span>
-        <button id="passivePill" class="pill pill-cyan pill-btn" title="Passivas da Árvore (clique para ver próximos alvos)">✦ 0</button>
+        <button id="passivePill" class="pill pill-cyan pill-btn" title="Passivas da Árvore (clique para ver próximos alvos)">
+          <img class="pill-ico" src="assets/icons/passive-tree.webp" alt="" />
+          <span id="passiveCountText">0</span>
+        </button>
       </div>
       <div class="right-group">
-        <button id="btnSound" class="icon-btn active" title="Som">🔊</button>
-        <button id="btnLock" class="icon-btn" title="Alt+L">🔓</button>
-        <button id="btnHub" class="icon-btn" title="Config">⚙</button>
-        <button id="btnHide" class="icon-btn" title="Alt+H">✕</button>
+        <button id="btnSound" class="icon-btn active" title="Som">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        </button>
+        <button id="btnLock" class="icon-btn" title="Travar clique (Alt+L)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
+        </button>
+        <button id="btnHub" class="icon-btn" title="Abrir Meu Set &amp; Hub">
+          <img class="ctrl-img" src="assets/icons/slot-body.webp" alt="Set" />
+        </button>
+        <button id="btnHide" class="icon-btn" title="Ocultar (Alt+H)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
     </div>
 
-    <!-- Active Phase Skills Strip -->
+    <!-- Active Phase Skills Strip (Real 4K PoE 2 Skill Icons) -->
     <div id="skillsStrip" class="skills-strip"></div>
 
     <!-- Support Chips for Selected Skill -->
     <div id="supportsStrip" class="supports-strip hidden"></div>
 
-    <!-- Passive Tree Target Chips (toggled by clicking ✦ pill) -->
+    <!-- Passive Tree Target Chips (toggled by clicking passive pill) -->
     <div id="passivesStrip" class="supports-strip hidden"></div>
 
-    <!-- Real-time Ctrl+C Evaluation Card -->
+    <!-- Real-time Ctrl+C Evaluation Card with Real PoE 2 Icon + Stat Icons -->
     <div id="evalCard" class="eval-card hidden">
+      <div class="eval-art-box">
+        <img id="evalIcon" src="assets/icons/slot-weapon.webp" alt="" />
+      </div>
       <div class="score-ring" id="scoreRing">
         <svg viewBox="0 0 44 44">
           <circle class="ring-bg" cx="22" cy="22" r="18"></circle>
@@ -57,6 +74,7 @@
     </div>
   </div>
 
+  <script src="poe-icons.js"></script>
   <script src="overlay.js"></script>
 </body>
 </html>

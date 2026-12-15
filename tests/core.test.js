@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 
 const { DEFAULT_BUILD } = require('../src/core/default-build');
+const { BuildStore } = require('../src/core/build-store');
 const { parseLogLine } = require('../src/core/client-watcher');
 const { evaluateClipboardItem } = require('../src/core/item-evaluator');
 const { generateHybridFilter } = require('../src/core/filter-generator');
@@ -181,6 +182,46 @@ test('syncBuildPlanner writes .build file and parseOfficialBuildFile round-trips
   assert.equal(prog.matchedAllocated, 2);
   assert.ok(prog.totalPlanned >= 100);
   assert.ok(prog.nextNode && prog.nextNode.id !== 'projectiles15');
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('slot-specific evaluation checks Boots move_speed and saves equipped set in BuildStore', () => {
+  const bootsWithMove = [
+    'Classe do Item: Botas',
+    'Raridade: Raro',
+    'Passos Velozes',
+    'Botas de Couro',
+    '--------',
+    'Nível do Item: 18',
+    '--------',
+    '20% de aumento na Velocidade de Movimento',
+    '+45 de Vida máxima',
+    '+22% de Resistência a Fogo'
+  ].join('\n');
+
+  const res = evaluateClipboardItem(bootsWithMove, DEFAULT_BUILD, 18);
+  assert.equal(res.slotId, 'boots');
+  assert.equal(res.verdict, 'MATCH');
+  assert.equal(res.statChecks[0].id, 'move_speed');
+  assert.equal(res.statChecks[0].hit, true);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poe2-store-test-'));
+  const st = new BuildStore(tmpDir);
+  const savedSlot = st.saveEquippedItem(res);
+  assert.equal(savedSlot, 'boots');
+  assert.equal(st.getEquippedGear().boots.name, 'Passos Velozes');
+
+  // Rings auto-fill ring1 then ring2
+  const ring1 = { slotId: 'ring', kind: 'jewellery', name: 'Anel A', score: 80, verdict: 'MATCH', badge: 'IDEAL', statChecks: [] };
+  const ring2 = { slotId: 'ring', kind: 'jewellery', name: 'Anel B', score: 65, verdict: 'OK', badge: 'SERVE', statChecks: [] };
+  assert.equal(st.saveEquippedItem(ring1), 'ring1');
+  assert.equal(st.saveEquippedItem(ring2), 'ring2');
+
+  st.clearEquippedSlot('boots');
+  assert.equal(st.getEquippedGear().boots, undefined);
+  st.clearAllEquippedGear();
+  assert.deepEqual(st.getEquippedGear(), {});
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
