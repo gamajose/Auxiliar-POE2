@@ -192,8 +192,8 @@ function setOverlayExpandedState(expanded) {
   overlayExpanded = Boolean(expanded);
   if (!overlayWin || overlayWin.isDestroyed()) return;
   const bounds = overlayWin.getBounds();
-  const targetWidth = overlayExpanded ? 530 : 500;
-  const targetHeight = overlayExpanded ? 600 : 285;
+  const targetWidth = overlayExpanded ? 560 : 540;
+  const targetHeight = overlayExpanded ? 660 : 290;
   overlayWin.setBounds({ x: bounds.x, y: bounds.y, width: targetWidth, height: targetHeight });
 
   if (overlayExpanded) {
@@ -221,8 +221,8 @@ function createOverlayWindow() {
   const saved = store.getSettings().overlayBounds;
 
   overlayWin = new BrowserWindow({
-    width: 500,
-    height: 285,
+    width: 540,
+    height: 290,
     x: saved && Number.isFinite(saved.x) ? saved.x : workArea.x + 18,
     y: saved && Number.isFinite(saved.y) ? saved.y : workArea.y + 18,
     transparent: true,

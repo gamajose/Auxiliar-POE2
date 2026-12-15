@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.1] - 2026-12-15
+
+### Added
+- **README completo e ilustrado** com 5 screenshots reais da interface em `docs/images/` (Overlay HUD + Price Check estilo Overwolf, Meu Set Paperdoll, Mercado Venda & Histórico, Simulador de Compra e Árvore de Passivas `.build`), guia de instalação, tabela de atalhos e arquitetura do projeto.
+
+### Fixed
+- Impedida quebra de linha nas pílulas da barra superior do Overlay HUD (`white-space: nowrap`) e ajustada a altura do painel expandido de Price Check (`560x660`) para exibir os anúncios ao vivo sem corte.
+
 ## [0.4.0] - 2026-12-15
 
 ### Added
