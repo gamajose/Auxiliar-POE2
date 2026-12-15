@@ -2,6 +2,7 @@
 
 const { DEFAULT_BUILD } = require('./default-build');
 const { normalizeItemClass } = require('./ptbr-dict');
+const { isOfficialBuildFile, parseOfficialBuildFile } = require('./build-planner');
 
 /**
  * Known PoE 2 skill / support keywords for smart text & DOM extraction
@@ -92,19 +93,26 @@ function normalizeBuildSchema(raw) {
           armour: ['life', 'res_ele', 'evasion', 'move_speed'],
           jewellery: ['life', 'res_ele', 'phys_dmg']
         },
-        passiveTargets: Array.isArray(p.passiveTargets) ? p.passiveTargets : []
+        passiveTargets: Array.isArray(p.passiveTargets) ? p.passiveTargets : [],
+        passiveNodes: Array.isArray(p.passiveNodes) ? p.passiveNodes : []
       }))
     : DEFAULT_BUILD.phases;
 
-  return {
+  const normalized = {
     id: raw.id || slugify(name),
     name,
+    author: raw.author || '',
     class: raw.class || 'Ranger',
     ascendancy: raw.ascendancy || '',
+    ascendancyId: raw.ascendancyId || '',
     sourceUrl: raw.sourceUrl || '',
     updatedAt: new Date().toISOString().slice(0, 10),
     phases
   };
+  if (Array.isArray(raw.rawBuildPassives)) normalized.rawBuildPassives = raw.rawBuildPassives;
+  if (Array.isArray(raw.rawBuildSkills)) normalized.rawBuildSkills = raw.rawBuildSkills;
+  if (Array.isArray(raw.rawInventorySlots)) normalized.rawInventorySlots = raw.rawInventorySlots;
+  return normalized;
 }
 
 /**
@@ -113,17 +121,25 @@ function normalizeBuildSchema(raw) {
 function parseImportedPayload(input, meta = {}) {
   if (!input) throw new Error('Conteúdo vazio');
 
-  // 1. Already structured object
+  // 1. Official PoE 2 `.build` file (object or JSON string)
+  if (isOfficialBuildFile(input)) {
+    return normalizeBuildSchema(parseOfficialBuildFile(input, meta));
+  }
+
+  // 2. Already structured HUD object
   if (typeof input === 'object' && Array.isArray(input.phases)) {
     return normalizeBuildSchema({ ...input, sourceUrl: input.sourceUrl || meta.sourceUrl || '' });
   }
 
-  // 2. JSON string
+  // 3. JSON string (HUD format)
   if (typeof input === 'string') {
     const trimmed = input.trim();
     if (trimmed.startsWith('{')) {
       try {
         const parsed = JSON.parse(trimmed);
+        if (isOfficialBuildFile(parsed)) {
+          return normalizeBuildSchema(parseOfficialBuildFile(parsed, meta));
+        }
         if (parsed && Array.isArray(parsed.phases)) {
           return normalizeBuildSchema({ ...parsed, sourceUrl: parsed.sourceUrl || meta.sourceUrl || '' });
         }
@@ -224,7 +240,8 @@ function parseImportedPayload(input, meta = {}) {
       armour: finalArmourStats,
       jewellery: finalJewelStats
     },
-    passiveTargets: p.passiveTargets || []
+    passiveTargets: p.passiveTargets || [],
+    passiveNodes: p.passiveNodes || []
   }));
 
   return normalizeBuildSchema({

@@ -11,6 +11,12 @@ const { parseLogLine } = require('../src/core/client-watcher');
 const { evaluateClipboardItem } = require('../src/core/item-evaluator');
 const { generateHybridFilter } = require('../src/core/filter-generator');
 const { parseImportedPayload } = require('../src/core/mobalytics-importer');
+const {
+  buildPlannerPayload,
+  syncBuildPlanner,
+  parseOfficialBuildFile,
+  computePassiveProgress
+} = require('../src/core/build-planner');
 
 test('parseLogLine handles PT-BR level up, zone, and passive allocation', () => {
   const lv = parseLogLine('2026/12/12 13:30:25 20138828 3ef23181 [INFO Client 8720] : Kurtocombain (Patrulheira) chegou ao nível 10');
@@ -125,4 +131,56 @@ test('parseImportedPayload converts pasted text guide into valid build schema', 
   assert.equal(b.ascendancy, 'Pathfinder');
   assert.ok(b.phases.length >= 1);
   assert.equal(b.phases[0].skills[0].name, 'Acidic Concoction');
+});
+
+test('buildPlannerPayload emits valid PoE 2 0.5 .build schema with passives, skills and slots', () => {
+  const payload = buildPlannerPayload(DEFAULT_BUILD);
+  assert.equal(payload.ascendancy, 'Ranger3');
+  assert.ok(payload.passives.length >= 100);
+  assert.ok(payload.passives.some((p) => p.id === 'exploiting_elemental_ailments10'));
+  assert.ok(payload.passives.some((p) => p.id === 'AscendancyRanger3Notable7_4'));
+
+  // All skills and supports must match GGG Metadata pattern
+  for (const sk of payload.skills) {
+    assert.match(sk.id, /^Metadata\/Items\/Gem(s)?\/.+$/);
+    for (const sup of sk.support_skills || []) {
+      const supId = typeof sup === 'string' ? sup : sup.id;
+      assert.match(supId, /^Metadata\/Items\/Gem(s)?\/.+$/);
+    }
+  }
+
+  // Only official root properties (additionalProperties: false)
+  const allowedRoot = new Set(['name', 'author', 'link', 'description', 'ascendancy', 'passives', 'skills', 'inventory_slots']);
+  for (const k of Object.keys(payload)) {
+    assert.ok(allowedRoot.has(k), `Unexpected root key: ${k}`);
+  }
+});
+
+test('syncBuildPlanner writes .build file and parseOfficialBuildFile round-trips it', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poe2-planner-test-'));
+  const res = syncBuildPlanner(DEFAULT_BUILD, { docsDir: tmpDir });
+  assert.equal(res.ok, true);
+  assert.ok(fs.existsSync(res.outputPath));
+  assert.ok(res.passivesCount >= 100);
+
+  const rawJson = fs.readFileSync(res.outputPath, 'utf8');
+  const imported = parseOfficialBuildFile(rawJson);
+  assert.equal(imported.ascendancy, 'Pathfinder');
+  assert.equal(imported.ascendancyId, 'Ranger3');
+  assert.equal(imported.rawBuildPassives.length, res.passivesCount);
+
+  // Also works through parseImportedPayload
+  const viaImporter = parseImportedPayload(rawJson);
+  assert.equal(viaImporter.rawBuildPassives.length, res.passivesCount);
+
+  // Progress tracking against Client.txt passives
+  const prog = computePassiveProgress(DEFAULT_BUILD, [
+    { id: 'projectiles15', name: 'Dano de Projétil' },
+    { id: 'exploiting_elemental_ailments10', name: 'Feridas Perversas' }
+  ]);
+  assert.equal(prog.matchedAllocated, 2);
+  assert.ok(prog.totalPlanned >= 100);
+  assert.ok(prog.nextNode && prog.nextNode.id !== 'projectiles15');
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });

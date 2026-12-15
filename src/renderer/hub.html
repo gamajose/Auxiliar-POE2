@@ -16,6 +16,10 @@
           <span class="ico">⚔</span>
           <span>Build</span>
         </button>
+        <button class="nav-btn" data-tab="tree" title="Árvore de Passivas (Build Planner)">
+          <span class="ico">🌳</span>
+          <span>Árvore</span>
+        </button>
         <button class="nav-btn" data-tab="import" title="Importar">
           <span class="ico">🌐</span>
           <span>Import</span>
@@ -48,6 +52,7 @@
         </div>
         <div class="head-right">
           <div id="phaseTabs" class="seg-group"></div>
+          <button id="btnQuickTree" class="btn btn-cyan" title="Sincronizar caminho na Árvore do PoE 2 (.build)">🌳 Árvore</button>
           <button id="btnQuickFilter" class="btn btn-em">⚡ Filtro</button>
         </div>
       </header>
@@ -73,12 +78,56 @@
         </div>
       </section>
 
+      <!-- TAB 1B: PASSIVE TREE / IN-GAME BUILD PLANNER -->
+      <section id="tab-tree" class="tab">
+        <div class="tiles-3">
+          <div class="tile">
+            <span class="tile-k">BUILD PLANNER (.BUILD)</span>
+            <span id="treeFileName" class="tile-v accent">POE2_BuildHud.build</span>
+          </div>
+          <div class="tile">
+            <span class="tile-k">CAMINHO ALOCADO</span>
+            <span id="treeProgress" class="tile-v gold">0 / 0</span>
+          </div>
+          <div class="tile">
+            <span class="tile-k">PRÓXIMO ALVO</span>
+            <span id="treeNextTarget" class="tile-v">--</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <span>🌳 CAMINHO NA ÁRVORE DO JOGO</span>
+            <div class="row-tight">
+              <button id="btnImportBuildFile" class="btn btn-ghost">📥 Importar .build</button>
+              <button id="btnOpenPlannerDir" class="btn btn-ghost" title="Abrir pasta BuildPlanner">📂</button>
+              <button id="btnSyncPlanner" class="btn btn-em">🌳 Sincronizar Árvore</button>
+            </div>
+          </div>
+          <div class="hint-banner">
+            No PoE 2: aperte <span class="kbd">P</span> (Árvore) → clique no ícone do <strong>Build Planner</strong> (canto sup. esq.) → selecione <strong id="treeInGameName">--</strong> para destacar o caminho em azul.
+          </div>
+          <div id="plannerStatus" class="status-line"></div>
+        </div>
+
+        <div class="panel grow">
+          <div class="panel-head">
+            <span>✦ NOTABLES &amp; ASCENDANCY POR FASE</span>
+            <span id="treeDirBadge" class="pill pill-dim">--</span>
+          </div>
+          <div id="treePhasesMatrix" class="stack"></div>
+        </div>
+      </section>
+
       <!-- TAB 2: IMPORT (Mobalytics WebView + Paste) -->
       <section id="tab-import" class="tab">
         <div class="panel">
           <div class="panel-head">
             <span>🌐 MOBALYTICS</span>
-            <button id="btnOpenPreset" class="btn btn-ghost">Reset Preset</button>
+            <div class="row-tight">
+              <button id="btnImportBuildFile2" class="btn btn-cyan">📥 Arquivo .build</button>
+              <button id="btnOpenPreset" class="btn btn-ghost">Reset Preset</button>
+            </div>
           </div>
           <div class="row">
             <input

@@ -3,8 +3,10 @@
 const state = {
   build: null,
   live: null,
+  passiveProgress: null,
   settings: { soundEnabled: true, locked: false, phaseOverride: 'auto' },
   selectedSkill: null,
+  showPassives: false,
   verifiedGems: new Set(),
   hideTimer: null
 };
@@ -23,6 +25,7 @@ const els = {
   btnHide: document.getElementById('btnHide'),
   skillsStrip: document.getElementById('skillsStrip'),
   supportsStrip: document.getElementById('supportsStrip'),
+  passivesStrip: document.getElementById('passivesStrip'),
   evalCard: document.getElementById('evalCard'),
   ringFg: document.getElementById('ringFg'),
   scoreValue: document.getElementById('scoreValue'),
@@ -79,7 +82,13 @@ function renderHud() {
   els.levelPill.textContent = `LV ${live.level || 1}`;
   els.phasePill.textContent = phase ? phase.short : '--';
   els.zonePill.textContent = live.areaCode ? `${live.act}·${live.areaLevel || ''}` : '--';
-  els.passivePill.textContent = `✦ ${(live.passives && live.passives.length) || 0}`;
+  const prog = state.passiveProgress;
+  if (prog && prog.totalPlanned > 0) {
+    els.passivePill.textContent = `✦ ${prog.matchedAllocated}/${prog.totalPlanned}`;
+  } else {
+    els.passivePill.textContent = `✦ ${(live.passives && live.passives.length) || 0}`;
+  }
+  els.passivePill.classList.toggle('active', Boolean(state.showPassives));
 
   els.btnSound.classList.toggle('active', Boolean(state.settings.soundEnabled));
   els.btnSound.textContent = state.settings.soundEnabled ? '🔊' : '🔇';
@@ -107,6 +116,7 @@ function renderHud() {
 
       chip.addEventListener('click', () => {
         state.selectedSkill = state.selectedSkill === sk.name ? null : sk.name;
+        if (state.selectedSkill) state.showPassives = false;
         renderHud();
       });
       els.skillsStrip.appendChild(chip);
@@ -131,6 +141,31 @@ function renderHud() {
     }
   } else {
     els.supportsStrip.classList.add('hidden');
+  }
+
+  // Render passive targets strip if ✦ pill is toggled
+  if (state.showPassives && prog && Array.isArray(prog.phases)) {
+    const phaseProg = (phase && prog.phases.find((p) => p.id === phase.id)) || prog.phases[0];
+    const items = (phaseProg && phaseProg.notables && phaseProg.notables.length)
+      ? phaseProg.notables
+      : (prog.nextNotables || []);
+    if (items.length) {
+      els.passivesStrip.classList.remove('hidden');
+      els.passivesStrip.innerHTML = '';
+      const firstUnalloc = items.find((n) => !n.allocated);
+      for (const n of items) {
+        const sp = document.createElement('span');
+        sp.className = 'sup-chip';
+        if (n.allocated) sp.classList.add('verified');
+        else if (firstUnalloc && n.id === firstUnalloc.id) sp.classList.add('next-node');
+        sp.textContent = (n.allocated ? '✓ ' : (firstUnalloc && n.id === firstUnalloc.id ? '▶ ' : '')) + n.name;
+        els.passivesStrip.appendChild(sp);
+      }
+    } else {
+      els.passivesStrip.classList.add('hidden');
+    }
+  } else {
+    els.passivesStrip.classList.add('hidden');
   }
 }
 
@@ -193,6 +228,12 @@ els.evalCard.addEventListener('mouseleave', () => {
   state.hideTimer = setTimeout(() => els.evalCard.classList.add('hidden'), 2500);
 });
 
+els.passivePill.addEventListener('click', () => {
+  state.showPassives = !state.showPassives;
+  if (state.showPassives) state.selectedSkill = null;
+  renderHud();
+});
+
 els.btnSound.addEventListener('click', () => {
   window.poeHud.updateSettings({ soundEnabled: !state.settings.soundEnabled });
 });
@@ -210,6 +251,7 @@ window.poeHud.onState((payload) => {
   if (payload.build) state.build = payload.build;
   if (payload.live) state.live = payload.live;
   if (payload.settings) state.settings = payload.settings;
+  if (payload.passiveProgress) state.passiveProgress = payload.passiveProgress;
   renderHud();
 });
 
@@ -221,5 +263,6 @@ window.poeHud.getInitialState().then((payload) => {
   state.build = payload.build;
   state.live = payload.live;
   state.settings = payload.settings;
+  state.passiveProgress = payload.passiveProgress;
   renderHud();
 });

@@ -16,7 +16,7 @@
         <span id="levelPill" class="pill pill-em">LV 1</span>
         <span id="phasePill" class="pill pill-gold">A1-2</span>
         <span id="zonePill" class="pill pill-dim">--</span>
-        <span id="passivePill" class="pill pill-cyan" title="Passivas">✦ 0</span>
+        <button id="passivePill" class="pill pill-cyan pill-btn" title="Passivas da Árvore (clique para ver próximos alvos)">✦ 0</button>
       </div>
       <div class="right-group">
         <button id="btnSound" class="icon-btn active" title="Som">🔊</button>
@@ -31,6 +31,9 @@
 
     <!-- Support Chips for Selected Skill -->
     <div id="supportsStrip" class="supports-strip hidden"></div>
+
+    <!-- Passive Tree Target Chips (toggled by clicking ✦ pill) -->
+    <div id="passivesStrip" class="supports-strip hidden"></div>
 
     <!-- Real-time Ctrl+C Evaluation Card -->
     <div id="evalCard" class="eval-card hidden">
