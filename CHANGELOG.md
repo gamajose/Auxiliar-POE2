@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0] - 2026-12-15
+
+### Added
+- **Ícones reais oficiais do Path of Exile 2** baixados localmente (`src/renderer/assets/icons/`): 31 assets WebP reais de equipamentos (Adaga, Arco, Aljava, Elmo, Peitoral, Luvas, Botas, Amuleto, Anel, Cinto, Frasco), skills 4K, Uncut Gems, Uniques da build, Ascendancy Pathfinder, nós da árvore passiva e Currency — substituindo emojis genéricos em toda a interface.
+- **Nova tela visual "Meu Set" (Paperdoll estilo Inventário do PoE 2)** com 10 slots interativos e **Inspetor de Atributos por Slot**: ao dar `Ctrl+C` em qualquer peça do seu set no jogo, o slot atualiza automaticamente com nota (0–100%), selo (`IDEAL` / `SERVE` / `TROCAR`) e checklist visual com ícones coloridos mostrando exatamente quais atributos o item já tem (`✓ TEM`) e quais estão faltando (`✕ FALTA`).
+- **Prioridades específicas por slot** no avaliador (`item-evaluator.js`): Botas priorizam Velocidade de Movimento, Peitoral prioriza Vida/Evasão/Resistências/Espírito, Luvas priorizam Vel. Ataque/Dano Físico, Arma prioriza Dano Físico/Vel. Ataque/Veneno/Caos, etc.
+- Overlay HUD atualizado com avatar real da Pathfinder, ícones 4K das skills, ícone real do item avaliado no card `Ctrl+C` e micro-ícones SVG coloridos para cada atributo.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

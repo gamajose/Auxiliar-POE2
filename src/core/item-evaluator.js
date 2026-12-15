@@ -184,21 +184,97 @@ function evaluateGem(parsed, build, activePhase) {
   };
 }
 
+function resolveSlotId(itemClass, bucket) {
+  const cls = normalizeText(itemClass);
+  if (bucket === 'weapon') return 'weapon';
+  if (cls.includes('helmet') || cls.includes('elmo') || cls.includes('capuz')) return 'helmet';
+  if (cls.includes('body armour') || cls.includes('peitoral') || cls.includes('armadura')) return 'body';
+  if (cls.includes('glove') || cls.includes('luva')) return 'gloves';
+  if (cls.includes('boot') || cls.includes('bota')) return 'boots';
+  if (cls.includes('amulet') || cls.includes('amuleto')) return 'amulet';
+  if (cls.includes('ring') || cls.includes('anel') || cls.includes('aneis')) return 'ring';
+  if (cls.includes('belt') || cls.includes('cinto')) return 'belt';
+  if (cls.includes('flask') || cls.includes('frasco') || cls.includes('charm') || cls.includes('amuleto de cinto')) return 'flask';
+  if (cls.includes('quiver') || cls.includes('aljava') || cls.includes('shield') || cls.includes('escudo') || cls.includes('focus') || cls.includes('foco')) return 'offhand';
+  return bucket || 'other';
+}
+
+function getSlotPriorities(phase, slotId) {
+  const sp = (phase && phase.statPriorities) || {};
+  const weapon = sp.weapon || ['phys_dmg', 'attack_speed', 'poison', 'chaos_dmg', 'skill_level'];
+  const armour = sp.armour || ['life', 'evasion', 'res_ele', 'move_speed', 'res_chaos'];
+  const jewellery = sp.jewellery || ['phys_dmg', 'life', 'res_ele', 'attack_speed', 'mana'];
+
+  const pick = (preferred, fallbackPool) => {
+    const out = [];
+    for (const id of preferred) {
+      if (!out.includes(id)) out.push(id);
+    }
+    for (const id of fallbackPool || []) {
+      if (out.length >= 5) break;
+      if (!out.includes(id)) out.push(id);
+    }
+    return out.slice(0, 5);
+  };
+
+  switch (slotId) {
+    case 'weapon':
+      return weapon.slice(0, 5);
+    case 'boots':
+      return pick(['move_speed', 'life', 'res_ele', 'evasion', 'res_chaos'], armour);
+    case 'body':
+      return pick(['life', 'evasion', 'res_ele', 'spirit', 'res_chaos'], armour.filter((x) => x !== 'move_speed'));
+    case 'helmet':
+      return pick(['life', 'evasion', 'res_ele', 'dex', 'res_chaos'], armour.filter((x) => x !== 'move_speed'));
+    case 'gloves':
+      return pick(['attack_speed', 'phys_dmg', 'life', 'evasion', 'res_ele'], armour.filter((x) => x !== 'move_speed'));
+    case 'amulet':
+      return pick(['skill_level', 'life', 'res_ele', 'spirit', 'dex'], jewellery);
+    case 'ring':
+    case 'ring1':
+    case 'ring2':
+      return pick(['phys_dmg', 'life', 'res_ele', 'res_chaos', 'mana'], jewellery);
+    case 'belt':
+      return pick(['life', 'res_ele', 'res_chaos', 'flask'], jewellery);
+    case 'flask':
+      return ['flask', 'life', 'mana'];
+    case 'offhand':
+      return pick(['phys_dmg', 'attack_speed', 'life', 'dex', 'res_ele'], weapon);
+    default:
+      return armour.slice(0, 5);
+  }
+}
+
 function evaluateGear(parsed, build, activePhase) {
   const phase = activePhase || (build.phases && build.phases[0]);
+  const slotId = resolveSlotId(parsed.itemClass, parsed.bucket);
   if (!phase) {
     return {
       verdict: 'SKIP',
       score: 0,
       kind: 'gear',
+      slotId,
       name: parsed.name,
+      baseType: parsed.baseType,
+      rarity: parsed.rarity,
+      itemLevel: parsed.itemLevel,
       slot: parsed.itemClass,
       badge: 'SEM BUILD',
       matchedTags: [],
       missingTags: [],
+      statChecks: [],
       item: parsed
     };
   }
+
+  const priorities = getSlotPriorities(phase, slotId);
+  const fullModText = parsed.modLines.join('\n');
+  const buildChecks = () => priorities.map((statId, idx) => {
+    const def = STAT_DEFINITIONS.find((s) => s.id === statId);
+    if (!def) return null;
+    const hit = def.patterns.some((rx) => rx.test(fullModText));
+    return { id: statId, tag: def.tag, hit, essential: idx === 0 };
+  }).filter(Boolean);
 
   // 1. Check avoidBases (e.g. Moon Dagger)
   const normBase = normalizeText(parsed.baseType);
@@ -210,11 +286,16 @@ function evaluateGear(parsed, build, activePhase) {
         verdict: 'SKIP',
         score: 5,
         kind: 'gear',
+        slotId,
         name: parsed.name,
+        baseType: parsed.baseType,
+        rarity: parsed.rarity,
+        itemLevel: parsed.itemLevel,
         slot: parsed.itemClass,
         badge: 'BASE EVITADA',
         matchedTags: [],
         missingTags: [`✕ ${avoid}`],
+        statChecks: buildChecks(),
         item: parsed
       };
     }
@@ -232,11 +313,16 @@ function evaluateGear(parsed, build, activePhase) {
           verdict: 'MATCH',
           score: 100,
           kind: 'unique',
+          slotId,
           name: parsed.name,
+          baseType: parsed.baseType,
+          rarity: parsed.rarity,
+          itemLevel: parsed.itemLevel,
           slot: parsed.itemClass,
           badge: 'UNIQUE DA BUILD',
-          matchedTags: ['★ BIS', parsed.itemClass],
+          matchedTags: ['BIS', parsed.itemClass],
           missingTags: [],
+          statChecks: buildChecks(),
           item: parsed
         };
       }
@@ -251,39 +337,37 @@ function evaluateGear(parsed, build, activePhase) {
         verdict: 'SKIP',
         score: 10,
         kind: 'weapon',
+        slotId,
         name: parsed.name,
+        baseType: parsed.baseType,
+        rarity: parsed.rarity,
+        itemLevel: parsed.itemLevel,
         slot: parsed.itemClass,
         badge: 'CLASSE ERRADA',
         matchedTags: [],
         missingTags: phase.weaponClasses,
+        statChecks: buildChecks(),
         item: parsed
       };
     }
   }
 
-  // 4. Score Mods against Phase Stat Priorities
-  const bucketKey = parsed.bucket === 'weapon' ? 'weapon' : parsed.bucket === 'armour' ? 'armour' : 'jewellery';
-  const priorities = (phase.statPriorities && phase.statPriorities[bucketKey]) || ['life', 'res_ele'];
-
-  const fullModText = parsed.modLines.join('\n');
+  // 4. Score Mods against Slot-Specific Stat Priorities
+  const statChecks = buildChecks();
   const matchedTags = [];
   const missingTags = [];
   let earnedWeight = 0;
   let maxWeight = 0;
 
-  // Top priorities have higher weight (first = most important)
-  priorities.forEach((statId, idx) => {
-    const def = STAT_DEFINITIONS.find((s) => s.id === statId);
-    if (!def) return;
-    const weight = Math.max(1, priorities.length - idx);
+  // Top priorities have higher weight (first = most important, e.g. Move Speed on Boots)
+  statChecks.forEach((chk, idx) => {
+    const weight = Math.max(1, statChecks.length - idx);
     maxWeight += weight;
-
-    const hit = def.patterns.some((rx) => rx.test(fullModText));
-    if (hit) {
+    if (chk.hit) {
       earnedWeight += weight;
-      matchedTags.push(def.tag);
+      matchedTags.push(chk.tag);
     } else if (missingTags.length < 3) {
-      missingTags.push(def.tag);
+      missingTags.push(chk.tag);
     }
   });
 
@@ -298,24 +382,29 @@ function evaluateGear(parsed, build, activePhase) {
   }
 
   let verdict = 'SKIP';
-  let badge = 'DESCARTAR';
+  let badge = 'TROCAR';
   if (score >= 70) {
     verdict = 'MATCH';
-    badge = 'DA BUILD';
+    badge = 'IDEAL';
   } else if (score >= 45) {
     verdict = 'OK';
-    badge = 'PARCIAL';
+    badge = 'SERVE';
   }
 
   return {
     verdict,
     score,
     kind: parsed.bucket,
+    slotId,
     name: parsed.name,
+    baseType: parsed.baseType,
+    rarity: parsed.rarity,
+    itemLevel: parsed.itemLevel,
     slot: parsed.itemClass,
     badge,
     matchedTags: matchedTags.slice(0, 5),
     missingTags: missingTags.slice(0, 3),
+    statChecks,
     item: parsed
   };
 }
@@ -335,5 +424,7 @@ module.exports = {
   isPoeClipboardText,
   parsePoeItem,
   getPhaseForLevel,
+  resolveSlotId,
+  getSlotPriorities,
   evaluateClipboardItem
 };

@@ -1,5 +1,10 @@
 'use strict';
 
+const SVG_SOUND_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+const SVG_SOUND_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+const SVG_LOCKED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+const SVG_UNLOCKED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
+
 const state = {
   build: null,
   live: null,
@@ -19,6 +24,7 @@ const els = {
   phasePill: document.getElementById('phasePill'),
   zonePill: document.getElementById('zonePill'),
   passivePill: document.getElementById('passivePill'),
+  passiveCountText: document.getElementById('passiveCountText'),
   btnSound: document.getElementById('btnSound'),
   btnLock: document.getElementById('btnLock'),
   btnHub: document.getElementById('btnHub'),
@@ -27,6 +33,7 @@ const els = {
   supportsStrip: document.getElementById('supportsStrip'),
   passivesStrip: document.getElementById('passivesStrip'),
   evalCard: document.getElementById('evalCard'),
+  evalIcon: document.getElementById('evalIcon'),
   ringFg: document.getElementById('ringFg'),
   scoreValue: document.getElementById('scoreValue'),
   evalName: document.getElementById('evalName'),
@@ -82,21 +89,22 @@ function renderHud() {
   els.levelPill.textContent = `LV ${live.level || 1}`;
   els.phasePill.textContent = phase ? phase.short : '--';
   els.zonePill.textContent = live.areaCode ? `${live.act}·${live.areaLevel || ''}` : '--';
+
   const prog = state.passiveProgress;
   if (prog && prog.totalPlanned > 0) {
-    els.passivePill.textContent = `✦ ${prog.matchedAllocated}/${prog.totalPlanned}`;
+    els.passiveCountText.textContent = `${prog.matchedAllocated}/${prog.totalPlanned}`;
   } else {
-    els.passivePill.textContent = `✦ ${(live.passives && live.passives.length) || 0}`;
+    els.passiveCountText.textContent = String((live.passives && live.passives.length) || 0);
   }
   els.passivePill.classList.toggle('active', Boolean(state.showPassives));
 
   els.btnSound.classList.toggle('active', Boolean(state.settings.soundEnabled));
-  els.btnSound.textContent = state.settings.soundEnabled ? '🔊' : '🔇';
+  els.btnSound.innerHTML = state.settings.soundEnabled ? SVG_SOUND_ON : SVG_SOUND_OFF;
   els.btnLock.classList.toggle('active', Boolean(state.settings.locked));
-  els.btnLock.textContent = state.settings.locked ? '🔒' : '🔓';
+  els.btnLock.innerHTML = state.settings.locked ? SVG_LOCKED : SVG_UNLOCKED;
   els.hud.classList.toggle('locked', Boolean(state.settings.locked));
 
-  // Render skills strip
+  // Render skills strip with real 4K PoE 2 icons
   els.skillsStrip.innerHTML = '';
   if (phase && Array.isArray(phase.skills)) {
     for (const sk of phase.skills) {
@@ -106,9 +114,11 @@ function renderHud() {
       if (state.verifiedGems.has(norm)) chip.classList.add('verified');
       if (state.selectedSkill === sk.name) chip.classList.add('selected');
 
-      const dot = document.createElement('span');
-      dot.className = `role-dot ${sk.role || ''}`;
-      chip.appendChild(dot);
+      const img = document.createElement('img');
+      img.className = 'skill-chip-ico';
+      img.src = window.POE_ICONS.getSkillIcon(sk.name);
+      img.alt = '';
+      chip.appendChild(img);
 
       const label = document.createElement('span');
       label.textContent = (state.verifiedGems.has(norm) ? '✓ ' : '') + sk.name;
@@ -133,7 +143,7 @@ function renderHud() {
         const s = document.createElement('span');
         s.className = 'sup-chip';
         if (state.verifiedGems.has(sup.toLowerCase())) s.classList.add('verified');
-        s.textContent = sup;
+        s.innerHTML = `<img src="assets/icons/gem-uncut-support.webp" alt="" /><span>${sup}</span>`;
         els.supportsStrip.appendChild(s);
       }
     } else {
@@ -143,7 +153,7 @@ function renderHud() {
     els.supportsStrip.classList.add('hidden');
   }
 
-  // Render passive targets strip if ✦ pill is toggled
+  // Render passive targets strip if passive pill is toggled
   if (state.showPassives && prog && Array.isArray(prog.phases)) {
     const phaseProg = (phase && prog.phases.find((p) => p.id === phase.id)) || prog.phases[0];
     const items = (phaseProg && phaseProg.notables && phaseProg.notables.length)
@@ -158,7 +168,9 @@ function renderHud() {
         sp.className = 'sup-chip';
         if (n.allocated) sp.classList.add('verified');
         else if (firstUnalloc && n.id === firstUnalloc.id) sp.classList.add('next-node');
-        sp.textContent = (n.allocated ? '✓ ' : (firstUnalloc && n.id === firstUnalloc.id ? '▶ ' : '')) + n.name;
+        const icon = window.POE_ICONS.getPassiveIcon(n);
+        const prefix = n.allocated ? '✓ ' : (firstUnalloc && n.id === firstUnalloc.id ? '▶ ' : '');
+        sp.innerHTML = `<img src="${icon}" alt="" /><span>${prefix}${n.name}</span>`;
         els.passivesStrip.appendChild(sp);
       }
     } else {
@@ -167,6 +179,14 @@ function renderHud() {
   } else {
     els.passivesStrip.classList.add('hidden');
   }
+}
+
+function resolveEvalIcon(res) {
+  if (res.kind === 'skill') return window.POE_ICONS.getSkillIcon(res.name);
+  if (res.kind === 'support') return 'assets/icons/gem-uncut-support.webp';
+  if (res.kind === 'gem') return 'assets/icons/gem-uncut-skill.webp';
+  if (res.kind === 'unique') return window.POE_ICONS.getUniqueIcon(res.name);
+  return window.POE_ICONS.getSlotIcon(res.slotId || 'body', res.slot);
 }
 
 function showEvaluation(res) {
@@ -178,6 +198,7 @@ function showEvaluation(res) {
   }
 
   els.evalCard.className = `eval-card verdict-${res.verdict}`;
+  els.evalIcon.src = resolveEvalIcon(res);
   els.evalName.textContent = res.name || '--';
   els.evalSlot.textContent = res.slot || '';
   els.evalBadge.className = `badge ${res.verdict}`;
@@ -196,21 +217,23 @@ function showEvaluation(res) {
         ? '#f59e0b'
         : '#ef4444';
   els.ringFg.style.stroke = strokeColor;
-  els.scoreValue.textContent = res.kind === 'skill' || res.kind === 'support' ? (res.verdict === 'SKIP' ? '✕' : '✓') : `${pct}`;
+  els.scoreValue.textContent = res.kind === 'skill' || res.kind === 'support' ? (res.verdict === 'SKIP' ? '✕' : '✓') : `${pct}%`;
   els.scoreValue.style.color = strokeColor;
 
+  // Render crisp stat icon badges (green ✓ for hit, red ✕ for missing)
   els.evalTags.innerHTML = '';
-  for (const tag of res.matchedTags || []) {
-    const sp = document.createElement('span');
-    sp.className = 'stat-pill hit';
-    sp.textContent = tag;
-    els.evalTags.appendChild(sp);
-  }
-  for (const tag of res.missingTags || []) {
-    const sp = document.createElement('span');
-    sp.className = 'stat-pill miss';
-    sp.textContent = tag;
-    els.evalTags.appendChild(sp);
+  if (Array.isArray(res.statChecks) && res.statChecks.length) {
+    const hits = res.statChecks.filter((c) => c.hit).slice(0, 4);
+    const misses = res.statChecks.filter((c) => !c.hit).slice(0, 2);
+    els.evalTags.innerHTML = [
+      ...hits.map((c) => window.POE_ICONS.renderStatBadgeHtml(c.id, 'hit')),
+      ...misses.map((c) => window.POE_ICONS.renderStatBadgeHtml(c.id, 'miss'))
+    ].join('');
+  } else {
+    els.evalTags.innerHTML = [
+      ...(res.matchedTags || []).map((t) => window.POE_ICONS.renderStatBadgeHtml(t, 'hit')),
+      ...(res.missingTags || []).map((t) => window.POE_ICONS.renderStatBadgeHtml(t, 'miss'))
+    ].join('');
   }
 
   playChime(res.verdict);
@@ -220,7 +243,7 @@ function showEvaluation(res) {
     if (!els.evalCard.matches(':hover')) {
       els.evalCard.classList.add('hidden');
     }
-  }, 7500);
+  }, 8500);
 }
 
 els.evalCard.addEventListener('mouseleave', () => {
