@@ -16,6 +16,7 @@ class BuildStore {
       if (fs.existsSync(this.filePath)) {
         const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
         if (parsed && Array.isArray(parsed.builds) && parsed.builds.length) {
+          this._migrateBuilds(parsed);
           return parsed;
         }
       }
@@ -27,12 +28,37 @@ class BuildStore {
       settings: {
         soundEnabled: true,
         autoSyncFilter: false,
+        autoSyncPlanner: true,
         customLogPath: '',
         overlayBounds: null,
         locked: false,
         phaseOverride: 'auto'
       }
     };
+  }
+
+  _migrateBuilds(parsed) {
+    if (!parsed.settings) parsed.settings = {};
+    if (typeof parsed.settings.autoSyncPlanner === 'undefined') {
+      parsed.settings.autoSyncPlanner = true;
+    }
+    const preset = parsed.builds.find((b) => b && b.id === DEFAULT_BUILD.id);
+    if (preset && Array.isArray(preset.phases)) {
+      let mutated = false;
+      for (const defPhase of DEFAULT_BUILD.phases) {
+        const existing = preset.phases.find((p) => p.id === defPhase.id);
+        if (existing && (!Array.isArray(existing.passiveNodes) || !existing.passiveNodes.length)) {
+          existing.passiveNodes = defPhase.passiveNodes;
+          mutated = true;
+        }
+      }
+      if (mutated) {
+        try {
+          fs.mkdirSync(this.dataDir, { recursive: true });
+          fs.writeFileSync(this.filePath, JSON.stringify(parsed, null, 2), 'utf8');
+        } catch (_) {}
+      }
+    }
   }
 
   save() {

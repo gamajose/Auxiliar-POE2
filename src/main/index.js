@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const {
   app,
@@ -19,6 +20,14 @@ const { BuildStore } = require('../core/build-store');
 const { ClientWatcher } = require('../core/client-watcher');
 const { isPoeClipboardText, evaluateClipboardItem } = require('../core/item-evaluator');
 const { findPoe2DocsDir, findBaseFilterFile, generateHybridFilter } = require('../core/filter-generator');
+const {
+  OUTPUT_BUILD_FILENAME,
+  findBuildPlannerDir,
+  listBuildPlannerFiles,
+  syncBuildPlanner,
+  parseOfficialBuildFile,
+  computePassiveProgress
+} = require('../core/build-planner');
 const { parseImportedPayload, MOBALYTICS_CAPTURE_SCRIPT } = require('../core/mobalytics-importer');
 
 let store;
@@ -51,13 +60,42 @@ function getFilterInfo() {
   };
 }
 
+function getPlannerInfo() {
+  const docsDir = findPoe2DocsDir();
+  const plannerDir = findBuildPlannerDir(docsDir);
+  const files = listBuildPlannerFiles(docsDir);
+  const synced = files.some((f) => f.name.toLowerCase() === OUTPUT_BUILD_FILENAME.toLowerCase());
+  return {
+    plannerDir,
+    outputName: OUTPUT_BUILD_FILENAME,
+    synced,
+    files: files.map((f) => ({ name: f.name, size: f.size, mtimeMs: f.mtimeMs }))
+  };
+}
+
+function tryAutoSyncPlanner() {
+  try {
+    const settings = store.getSettings();
+    if (settings.autoSyncPlanner === false) return null;
+    const build = store.getActiveBuild();
+    if (!build) return null;
+    return syncBuildPlanner(build);
+  } catch (_) {
+    return null;
+  }
+}
+
 function getFullState() {
+  const build = store.getActiveBuild();
+  const live = watcher ? watcher.getState() : null;
   return {
     builds: store.listBuilds(),
-    build: store.getActiveBuild(),
-    live: watcher ? watcher.getState() : null,
+    build,
+    live,
     settings: store.getSettings(),
-    filterInfo: getFilterInfo()
+    filterInfo: getFilterInfo(),
+    plannerInfo: getPlannerInfo(),
+    passiveProgress: computePassiveProgress(build, live ? live.passives : [])
   };
 }
 
@@ -193,6 +231,34 @@ function openMobalyticsWindow(targetUrl) {
   mobaBarView.webContents.loadFile(path.join(__dirname, '../renderer/browser-bar.html'));
   mobaPageView.webContents.loadURL(safeUrl);
 
+  // Intercept official `.build` downloads from Mobalytics/Maxroll directly into PoE 2 BuildPlanner
+  const mobaSession = mobaPageView.webContents.session;
+  if (!mobaSession._poeHudDownloadHooked) {
+    mobaSession._poeHudDownloadHooked = true;
+    mobaSession.on('will-download', (_ev, item) => {
+      const fileName = item.getFilename() || '';
+      if (!fileName.toLowerCase().endsWith('.build')) return;
+      const plannerDir = findBuildPlannerDir();
+      if (!plannerDir) return;
+      fs.mkdirSync(plannerDir, { recursive: true });
+      const targetPath = path.join(plannerDir, fileName);
+      item.setSavePath(targetPath);
+      item.once('done', (_doneEv, state) => {
+        if (state !== 'completed') return;
+        try {
+          const content = fs.readFileSync(targetPath, 'utf8');
+          const imported = parseOfficialBuildFile(content, {
+            sourceUrl: mobaPageView && !mobaPageView.webContents.isDestroyed() ? mobaPageView.webContents.getURL() : ''
+          });
+          store.upsertBuild(imported);
+          tryAutoSyncPlanner();
+          broadcast('state:update', getFullState());
+          broadcast('live:event', { type: 'planner', fileName, buildName: imported.name });
+        } catch (_) {}
+      });
+    });
+  }
+
   const syncUrl = () => {
     if (mobaBarView && !mobaBarView.webContents.isDestroyed() && mobaPageView) {
       mobaBarView.webContents.send('mobalytics:url', mobaPageView.webContents.getURL());
@@ -257,6 +323,7 @@ function registerIpc() {
 
   ipcMain.handle('build:select', (_e, buildId) => {
     store.setActiveBuild(buildId);
+    tryAutoSyncPlanner();
     broadcast('state:update', getFullState());
     return { ok: true };
   });
@@ -281,6 +348,49 @@ function registerIpc() {
     const dir = findPoe2DocsDir();
     if (dir) shell.openPath(dir);
     return { ok: Boolean(dir) };
+  });
+
+  ipcMain.handle('planner:sync', () => {
+    try {
+      const res = syncBuildPlanner(store.getActiveBuild());
+      broadcast('state:update', getFullState());
+      return res;
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('planner:openDir', () => {
+    const dir = findBuildPlannerDir();
+    if (dir) {
+      fs.mkdirSync(dir, { recursive: true });
+      shell.openPath(dir);
+    }
+    return { ok: Boolean(dir) };
+  });
+
+  ipcMain.handle('planner:importFile', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Importar arquivo .build do Path of Exile 2',
+      filters: [
+        { name: 'PoE 2 Build Planner (*.build)', extensions: ['build', 'json'] }
+      ],
+      properties: ['openFile']
+    });
+    if (res.canceled || !res.filePaths[0]) {
+      return { ok: false, canceled: true };
+    }
+    try {
+      const filePath = res.filePaths[0];
+      const raw = fs.readFileSync(filePath, 'utf8');
+      const build = parseImportedPayload(raw);
+      store.upsertBuild(build);
+      const syncRes = syncBuildPlanner(build);
+      broadcast('state:update', getFullState());
+      return { ok: true, build, sync: syncRes };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
   });
 
   ipcMain.handle('mobalytics:open', (_e, url) => {
@@ -309,6 +419,7 @@ function registerIpc() {
       const snapshot = await mobaPageView.webContents.executeJavaScript(MOBALYTICS_CAPTURE_SCRIPT);
       const build = parseImportedPayload(snapshot, { sourceUrl: snapshot.url });
       store.upsertBuild(build);
+      tryAutoSyncPlanner();
       broadcast('state:update', getFullState());
       return { ok: true, build };
     } catch (err) {
@@ -320,6 +431,7 @@ function registerIpc() {
     try {
       const build = parseImportedPayload(rawText, { sourceUrl });
       store.upsertBuild(build);
+      tryAutoSyncPlanner();
       broadcast('state:update', getFullState());
       return { ok: true, build };
     } catch (err) {
@@ -329,6 +441,7 @@ function registerIpc() {
 
   ipcMain.handle('build:resetPreset', () => {
     store.upsertBuild(DEFAULT_BUILD);
+    tryAutoSyncPlanner();
     broadcast('state:update', getFullState());
     return { ok: true, build: DEFAULT_BUILD };
   });
@@ -363,6 +476,7 @@ app.whenReady().then(() => {
     broadcast('live:event', ev);
   });
   watcher.start();
+  tryAutoSyncPlanner();
 
   registerIpc();
   createOverlayWindow();

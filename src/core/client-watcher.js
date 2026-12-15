@@ -66,7 +66,7 @@ function parseLogLine(line) {
     };
   }
 
-  // 3. Passive skill allocated
+  // 3. Passive skill allocated / refunded
   // Example: Successfully allocated passive skill id: exploiting_elemental_ailments10, name: Feridas Perversas
   const passiveMatch = line.match(/Successfully allocated passive skill id:\s*([^,]+),\s*name:\s*(.+)$/i);
   if (passiveMatch) {
@@ -74,6 +74,15 @@ function parseLogLine(line) {
       type: 'passive',
       passiveId: passiveMatch[1].trim(),
       passiveName: passiveMatch[2].trim()
+    };
+  }
+
+  const unallocMatch = line.match(/Successfully (?:unallocated|refunded) passive skill id:\s*([^,]+),\s*name:\s*(.+)$/i);
+  if (unallocMatch) {
+    return {
+      type: 'passive_unalloc',
+      passiveId: unallocMatch[1].trim(),
+      passiveName: unallocMatch[2].trim()
     };
   }
 
@@ -152,7 +161,7 @@ class ClientWatcher extends EventEmitter {
   _bootstrapFromTail() {
     try {
       const stat = fs.statSync(this.logPath);
-      const maxRead = 512 * 1024; // last 512KB is plenty for current session
+      const maxRead = 8 * 1024 * 1024; // last 8MB captures passives allocated across recent sessions
       const start = Math.max(0, stat.size - maxRead);
       const length = stat.size - start;
       const buf = Buffer.alloc(length);
@@ -222,6 +231,8 @@ class ClientWatcher extends EventEmitter {
       if (!this.state.passives.some((p) => p.id === ev.passiveId)) {
         this.state.passives.push({ id: ev.passiveId, name: ev.passiveName });
       }
+    } else if (ev.type === 'passive_unalloc') {
+      this.state.passives = this.state.passives.filter((p) => p.id !== ev.passiveId);
     }
   }
 }

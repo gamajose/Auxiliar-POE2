@@ -25,6 +25,8 @@ const appState = {
   live: null,
   settings: { phaseOverride: 'auto' },
   filterInfo: null,
+  plannerInfo: null,
+  passiveProgress: null,
   events: []
 };
 
@@ -157,6 +159,47 @@ function renderAll() {
     }
   }
 
+  // Passive Tree / Build Planner tab info
+  const pInfo = appState.plannerInfo || {};
+  const prog = appState.passiveProgress || { totalPlanned: 0, matchedAllocated: 0, nextNode: null, nextNotables: [], phases: [] };
+  $('treeFileName').textContent = pInfo.synced ? `✓ ${pInfo.outputName || 'POE2_BuildHud.build'}` : 'Não sincronizado';
+  $('treeProgress').textContent = `${prog.matchedAllocated} / ${prog.totalPlanned} nós`;
+  const nextNot = (prog.nextNotables && prog.nextNotables[0]) || prog.nextNode;
+  $('treeNextTarget').textContent = nextNot ? nextNot.name : '✓ Completo';
+  $('treeInGameName').textContent = b ? `${b.name} [HUD]` : 'POE2_BuildHud';
+  $('treeDirBadge').textContent = pInfo.files ? `${pInfo.files.length} .build na pasta` : '--';
+
+  const tpm = $('treePhasesMatrix');
+  tpm.innerHTML = '';
+  for (const ph of prog.phases || []) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const isComplete = ph.total > 0 && ph.allocated >= ph.total;
+    const badgeCls = isComplete ? 'pill-em' : ph.allocated > 0 ? 'pill-gold' : 'pill-dim';
+    const nextNotableId = nextNot ? nextNot.id : null;
+    const chips = (ph.notables || []).map((n) => {
+      const cls = n.allocated
+        ? 'node-chip done'
+        : n.id === nextNotableId
+          ? 'node-chip next'
+          : n.ascendancy
+            ? 'node-chip asc'
+            : 'node-chip';
+      const prefix = n.allocated ? '✓ ' : n.id === nextNotableId ? '▶ ' : n.ascendancy ? '★ ' : '';
+      const tip = (n.stats || n.id || '').replace(/"/g, '&quot;');
+      return `<span class="${cls}" title="${tip}">${prefix}${n.name}</span>`;
+    }).join('');
+
+    card.innerHTML = `
+      <div class="card-title">
+        <span>${ph.short} · ${ph.label}</span>
+        <span class="pill ${badgeCls}">${ph.allocated} / ${ph.total} pts</span>
+      </div>
+      <div class="pill-cloud">${chips || '<span class="pill pill-dim">Sem passivas mapeadas nesta fase</span>'}</div>
+    `;
+    tpm.appendChild(card);
+  }
+
   // Live tab info
   $('liveIndicator').classList.toggle('online', Boolean(live.connected));
   $('logPathLabel').textContent = live.logPath || 'Client.txt não encontrado';
@@ -216,6 +259,36 @@ $('btnQuickFilter').addEventListener('click', runFilterSync);
 $('btnGenerateFilter').addEventListener('click', runFilterSync);
 $('btnOpenFilterDir').addEventListener('click', () => window.poeHud.openFilterDir());
 
+async function runPlannerSync() {
+  const res = await window.poeHud.syncPlanner();
+  if (res && res.ok) {
+    setStatus('plannerStatus', `✓ ${res.outputName} salvo (${res.passivesCount} passivas · ${res.skillsCount} skills · ${res.slotsCount} slots)`);
+    pushFeed('🌳', `Árvore sincronizada: ${res.buildDisplayName} (${res.passivesCount} nós)`);
+  } else {
+    setStatus('plannerStatus', `✕ ${(res && res.error) || 'Erro'}`, true);
+  }
+}
+
+async function runImportBuildFile() {
+  const res = await window.poeHud.importBuildFile();
+  if (res && res.canceled) return;
+  if (res && res.ok) {
+    const count = (res.sync && res.sync.passivesCount) || 0;
+    setStatus('plannerStatus', `✓ Importado: ${res.build.name} (${count} passivas sincronizadas)`);
+    setStatus('importStatus', `✓ Importado .build: ${res.build.name}`);
+    pushFeed('🌳', `Build .build importada: ${res.build.name}`);
+  } else {
+    setStatus('plannerStatus', `✕ ${(res && res.error) || 'Erro ao importar .build'}`, true);
+    setStatus('importStatus', `✕ ${(res && res.error) || 'Erro ao importar .build'}`, true);
+  }
+}
+
+$('btnQuickTree').addEventListener('click', runPlannerSync);
+$('btnSyncPlanner').addEventListener('click', runPlannerSync);
+$('btnOpenPlannerDir').addEventListener('click', () => window.poeHud.openPlannerDir());
+$('btnImportBuildFile').addEventListener('click', runImportBuildFile);
+$('btnImportBuildFile2').addEventListener('click', runImportBuildFile);
+
 $('btnOpenBrowser').addEventListener('click', () => {
   const url = $('urlInput').value.trim() || 'https://mobalytics.gg/poe-2/builds/acidic-concoction-pathfinder';
   window.poeHud.openMobalytics(url);
@@ -249,6 +322,8 @@ window.poeHud.onState((payload) => {
   if (payload.live) appState.live = payload.live;
   if (payload.settings) appState.settings = payload.settings;
   if (payload.filterInfo) appState.filterInfo = payload.filterInfo;
+  if (payload.plannerInfo) appState.plannerInfo = payload.plannerInfo;
+  if (payload.passiveProgress) appState.passiveProgress = payload.passiveProgress;
   renderAll();
 });
 
@@ -256,7 +331,9 @@ window.poeHud.onLiveEvent((ev) => {
   if (ev.type === 'level') pushFeed('⬆', `${ev.character} LV ${ev.level}`);
   else if (ev.type === 'zone') pushFeed('🗺', `${ev.act} · ${ev.areaCode} (Lv ${ev.areaLevel})`);
   else if (ev.type === 'passive') pushFeed('✦', ev.passiveName);
+  else if (ev.type === 'passive_unalloc') pushFeed('↩', `Removida: ${ev.passiveName}`);
   else if (ev.type === 'filter') pushFeed('🎯', `PoE2 carregou ${ev.filterName}`);
+  else if (ev.type === 'planner') pushFeed('🌳', `Build Planner baixado: ${ev.buildName}`);
 });
 
 window.poeHud.onEvaluation((res) => {
@@ -270,5 +347,7 @@ window.poeHud.getInitialState().then((payload) => {
   appState.live = payload.live;
   appState.settings = payload.settings;
   appState.filterInfo = payload.filterInfo;
+  appState.plannerInfo = payload.plannerInfo;
+  appState.passiveProgress = payload.passiveProgress;
   renderAll();
 });

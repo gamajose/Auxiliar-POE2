@@ -118,6 +118,24 @@ html, body {
   border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
+.pill-btn {
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+  font-family: inherit;
+  transition: filter 0.15s, border-color 0.15s;
+}
+
+.pill-btn:hover, .pill-btn.active {
+  filter: brightness(1.2);
+  border-color: rgba(56, 189, 248, 0.7);
+}
+
+.sup-chip.next-node {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
 .icon-btn {
   width: 24px;
   height: 24px;
