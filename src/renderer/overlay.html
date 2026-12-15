@@ -23,6 +23,10 @@
           <img class="pill-ico" src="assets/icons/passive-tree.webp" alt="" />
           <span id="passiveCountText">0</span>
         </button>
+        <button id="marketPill" class="pill pill-market pill-btn" title="Cotação 1 Divine em Exalted · Clique ou Alt+D para Price Check">
+          <img class="pill-ico" src="assets/icons/currency-divine.webp" alt="Div" />
+          <span id="divRateText">--</span>
+        </button>
       </div>
       <div class="right-group">
         <button id="btnSound" class="icon-btn active" title="Som">
@@ -31,7 +35,7 @@
         <button id="btnLock" class="icon-btn" title="Travar clique (Alt+L)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
         </button>
-        <button id="btnHub" class="icon-btn" title="Abrir Meu Set &amp; Hub">
+        <button id="btnHub" class="icon-btn" title="Abrir Meu Set, Mercado &amp; Hub">
           <img class="ctrl-img" src="assets/icons/slot-body.webp" alt="Set" />
         </button>
         <button id="btnHide" class="icon-btn" title="Ocultar (Alt+H)">
@@ -49,27 +53,101 @@
     <!-- Passive Tree Target Chips (toggled by clicking passive pill) -->
     <div id="passivesStrip" class="supports-strip hidden"></div>
 
-    <!-- Real-time Ctrl+C Evaluation Card with Real PoE 2 Icon + Stat Icons -->
+    <!-- Real-time Ctrl+C Evaluation Card + Live Market Price Strip -->
     <div id="evalCard" class="eval-card hidden">
-      <div class="eval-art-box">
-        <img id="evalIcon" src="assets/icons/slot-weapon.webp" alt="" />
-      </div>
-      <div class="score-ring" id="scoreRing">
-        <svg viewBox="0 0 44 44">
-          <circle class="ring-bg" cx="22" cy="22" r="18"></circle>
-          <circle class="ring-fg" id="ringFg" cx="22" cy="22" r="18"></circle>
-        </svg>
-        <span id="scoreValue" class="score-val">92</span>
-      </div>
-      <div class="eval-body">
-        <div class="eval-head">
-          <span id="evalName" class="eval-name">--</span>
-          <span id="evalBadge" class="badge">--</span>
+      <div class="eval-main-row">
+        <div class="eval-art-box">
+          <img id="evalIcon" src="assets/icons/slot-weapon.webp" alt="" />
         </div>
-        <div class="eval-sub">
-          <span id="evalSlot" class="slot-tag">--</span>
-          <div id="evalTags" class="tag-row"></div>
+        <div class="score-ring" id="scoreRing">
+          <svg viewBox="0 0 44 44">
+            <circle class="ring-bg" cx="22" cy="22" r="18"></circle>
+            <circle class="ring-fg" id="ringFg" cx="22" cy="22" r="18"></circle>
+          </svg>
+          <span id="scoreValue" class="score-val">92</span>
         </div>
+        <div class="eval-body">
+          <div class="eval-head">
+            <span id="evalName" class="eval-name">--</span>
+            <span id="evalBadge" class="badge">--</span>
+          </div>
+          <div class="eval-sub">
+            <span id="evalSlot" class="slot-tag">--</span>
+            <div id="evalTags" class="tag-row"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Live Market Strip inside Ctrl+C Card -->
+      <div id="evalMarketStrip" class="eval-market-strip hidden">
+        <div class="market-strip-left">
+          <img id="evalMarketIcon" class="market-orb-ico" src="assets/icons/currency-exalted.webp" alt="" />
+          <div id="evalMarketText" class="market-strip-text">Consultando mercado...</div>
+        </div>
+        <div class="market-strip-right">
+          <span id="evalMarketTier" class="market-tier-pill hidden">--</span>
+          <button id="btnExpandMarket" class="market-mini-btn" title="Abrir detalhes, filtros de mods e anúncios (Alt+D)">
+            Filtrar · Alt+D
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Overwolf-style Interactive Price Check Drawer (Expanded via Alt+D or clicking Filtrar) -->
+    <div id="priceDrawer" class="price-drawer hidden">
+      <div class="pd-head">
+        <div class="pd-head-left">
+          <img id="pdOrbIcon" class="pd-head-orb" src="assets/icons/currency-divine.webp" alt="" />
+          <div class="pd-title-wrap">
+            <div id="pdItemName" class="pd-title">Price Check · Mercado PoE 2</div>
+            <div id="pdItemMeta" class="pd-sub">Passe o mouse em um item e aperte Ctrl+C</div>
+          </div>
+        </div>
+        <div class="pd-head-actions">
+          <button id="pdBtnBuySim" class="pd-btn pd-btn-ghost" title="Abrir Simulador de Compra no Hub">Comprar</button>
+          <button id="pdBtnTrade" class="pd-btn pd-btn-gold" title="Abrir busca no Trade Oficial do PoE 2">Trade ↗</button>
+          <button id="pdBtnClose" class="icon-btn" title="Fechar (ESC)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Sell vs Buy Price Summary -->
+      <div id="pdSummary" class="pd-summary">
+        <div class="pd-price-box sell-fast">
+          <span class="pd-k">VENDA RÁPIDA</span>
+          <strong id="pdSellFast" class="pd-v">--</strong>
+          <span id="pdSellFastSub" class="pd-s">--</span>
+        </div>
+        <div class="pd-price-box sell-fair">
+          <span class="pd-k">PREÇO JUSTO (VENDA)</span>
+          <strong id="pdSellFair" class="pd-v gold">--</strong>
+          <span id="pdSellFairSub" class="pd-s">--</span>
+        </div>
+        <div class="pd-price-box buy-min">
+          <span class="pd-k">COMPRA MÍNIMA</span>
+          <strong id="pdBuyMin" class="pd-v cyan">--</strong>
+          <span id="pdBuyMinSub" class="pd-s">--</span>
+        </div>
+      </div>
+
+      <!-- Interactive Mod Filters -->
+      <div id="pdFiltersWrap" class="pd-section hidden">
+        <div class="pd-sec-head">
+          <span>FILTRAR ATRIBUTOS DO ITEM</span>
+          <button id="pdBtnResearch" class="pd-btn pd-btn-em">Rebuscar</button>
+        </div>
+        <div id="pdEqFilters" class="pd-eq-row"></div>
+        <div id="pdModList" class="pd-mod-list"></div>
+      </div>
+
+      <!-- Live Listings Table -->
+      <div class="pd-section pd-listings-section">
+        <div class="pd-sec-head">
+          <span id="pdListingsTitle">ANÚNCIOS AO VIVO NO MERCADO</span>
+          <span id="pdLeagueTag" class="pd-meta-tag">--</span>
+        </div>
+        <div id="pdListings" class="pd-listings"></div>
       </div>
     </div>
   </div>

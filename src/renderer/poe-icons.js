@@ -164,6 +164,19 @@
     return meta ? meta.icon : `${ICONS_BASE}/slot-body.webp`;
   }
 
+  function getCurrencyIcon(currencyId) {
+    const id = String(currencyId || 'exalted').toLowerCase();
+    if (id.includes('divine') || id === 'div') return `${ICONS_BASE}/currency-divine.webp`;
+    if (id.includes('chaos')) return `${ICONS_BASE}/currency-chaos.webp`;
+    if (id.includes('alch')) return `${ICONS_BASE}/currency-alch.webp`;
+    if (id.includes('regal')) return `${ICONS_BASE}/currency-regal.webp`;
+    if (id.includes('vaal')) return `${ICONS_BASE}/currency-vaal.webp`;
+    if (id.includes('annul')) return `${ICONS_BASE}/currency-annul.webp`;
+    if (id.includes('mirror')) return `${ICONS_BASE}/currency-mirror.webp`;
+    if (id.includes('chance')) return `${ICONS_BASE}/currency-chance.webp`;
+    return `${ICONS_BASE}/currency-exalted.webp`;
+  }
+
   function getPassiveIcon(node) {
     if (!node) return `${ICONS_BASE}/passive-tree.webp`;
     const text = `${node.id || ''} ${node.name || ''} ${node.stats || ''}`.toLowerCase();
@@ -240,6 +253,7 @@
     getSkillIcon,
     getUniqueIcon,
     getSlotIcon,
+    getCurrencyIcon,
     getPassiveIcon,
     renderStatBadgeHtml,
     getSlotPrioritiesUI

@@ -985,4 +985,518 @@ html, body {
   color: var(--muted);
 }
 
+/* Market Tab (Sell Evaluator + Buy Simulator + Live Rates) */
+.market-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--panel);
+  border: 1px solid var(--gold-border);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.market-rates-strip, .market-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rate-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #cbd5e1;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  padding: 4px 9px;
+  border-radius: 7px;
+}
+
+.rate-chip img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.rate-chip strong {
+  color: #fde68a;
+  font-weight: 800;
+}
+
+.rate-sep { color: var(--muted); }
+
+.select-sm, .input-sm {
+  padding: 5px 8px;
+  font-size: 11.5px;
+}
+
+.btn-sm {
+  padding: 5px 9px;
+  font-size: 11px;
+}
+
+.toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  padding: 5px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.market-subnav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.market-shortcut-tip {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mk-view {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mk-view.active {
+  display: flex;
+}
+
+.market-split {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.market-col-main, .market-col-side, .market-col-builder, .market-col-results {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mk-scroll-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  padding-right: 3px;
+}
+
+.mk-empty {
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  border-radius: 9px;
+}
+
+.mk-price-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.mk-pcard {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mk-pcard.highlight-sell {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.12), rgba(21, 27, 40, 0.95));
+}
+
+.mk-pcard.highlight-buy {
+  border-color: rgba(56, 189, 248, 0.4);
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.1), rgba(21, 27, 40, 0.95));
+}
+
+.mk-pcard-k {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.4px;
+}
+
+.mk-pcard-v {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.mk-pcard-v img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.mk-pcard-v.gold { color: #fbbf24; }
+.mk-pcard-v.cyan { color: #7dd3fc; }
+
+.mk-pcard-s {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mk-mod-filter-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mk-mod-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+}
+
+.mk-mod-item.checked {
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.mk-mod-item label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.mk-mod-item span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mk-num-inp {
+  width: 64px;
+  background: #0b0f18;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 5px;
+  color: #fde68a;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 6px;
+  text-align: center;
+}
+
+.mk-listing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--panel-2);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+}
+
+.mk-listing-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  color: #fde68a;
+  min-width: 92px;
+}
+
+.mk-listing-price img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.mk-listing-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #e2e8f0;
+  font-size: 11.5px;
+}
+
+.mk-listing-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.mk-hist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.mk-hist-row:hover {
+  border-color: var(--gold-border);
+}
+
+.mk-hist-left {
+  min-width: 0;
+}
+
+.mk-hist-name {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mk-hist-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.mk-hist-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+.mk-hist-price img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+/* Buy Simulator Form */
+.buy-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.buy-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.buy-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field span {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.4px;
+}
+
+.buy-stats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.buy-stats-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 90px;
+}
+
+.buy-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--panel-2);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  font-size: 11.5px;
+}
+
+.buy-stat-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.buy-stat-rm {
+  background: transparent;
+  border: none;
+  color: #f87171;
+  cursor: pointer;
+  font-weight: 800;
+  padding: 2px 5px;
+}
+
+/* Rates Grid (poe.ninja) */
+.rates-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  gap: 8px;
+  align-content: start;
+}
+
+.rate-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+
+.rate-card-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rate-card-left img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.rate-card-name {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rate-card-cat {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.rate-card-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.rate-card-val {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.rate-card-trend {
+  font-size: 10px;
+  font-weight: 700;
+}
+.rate-card-trend.up { color: #34d399; }
+.rate-card-trend.down { color: #f87171; }
+.rate-card-trend.flat { color: var(--muted); }
+
+/* Slot Inspector Market Integration */
+.insp-market-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.insp-market-val {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.insp-market-val img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.unique-chip.clickable {
+  cursor: pointer;
+  transition: filter 0.15s, border-color 0.15s;
+}
+.unique-chip.clickable:hover {
+  filter: brightness(1.2);
+  border-color: rgba(245, 158, 11, 0.7);
+}
+
 .hidden { display: none !important; }

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0] - 2026-12-15
+
+### Added
+- **Avaliador de Mercado (Price Checker estilo Overwolf) integrado ao Overlay HUD e Hub** usando as APIs oficiais do **Path of Exile 2 Trade 2** (`br.pathofexile.com` / `www.pathofexile.com`) e cotações em tempo real do **poe.ninja** (Divine Orb ↔ Exalted Orb ↔ Chaos Orb).
+- **Preço de Venda e Compra automático no `Ctrl+C`**: ao copiar qualquer item no jogo (Raros, Uniques, Moedas, Runas, Núcleos de Alma, Joias, Pedras de Caminho e Gemas), o card do overlay exibe na hora a faixa estimada de **Venda** (Venda Rápida e Preço Justo, filtrando outliers/price-fixers) e **Compra Mínima** convertidos em **Exalted Orb** e **Divine Orb**, com selo de valor (`JACKPOT`, `BOM DROP`, `VALE VENDER`, `BARATO`, `VENDOR`).
+- **Drawer interativo de Price Check no Overlay (`Alt+D` ou botão `Filtrar`)**: permite marcar/desmarcar modificadores do item, editar valores mínimos (padrão 80% do roll), filtrar pDPS/Espírito/iLv, rebuscar ao vivo, visualizar os anúncios reais do mercado (incluindo tag `INSTANT` para Instant Buyout) e abrir a busca direto no Trade Oficial.
+- **Nova aba "Mercado" no Hub** com 3 visões:
+  - **Avaliar Venda (`Ctrl+C`)** + Histórico das últimas 25 avaliações.
+  - **Simulador de Compra ("Quanto Custa?")**: monte o item que quer comprar por slot ou Unique (com botão 1-clique **"Ideais da Build"**) e descubra quanto custa comprar no mercado ao vivo.
+  - **Cotações ao Vivo (`poe.ninja`)**: tabela pesquisável de Moedas, Runas, Essências, Soul Cores e Fragmentos com variação de 7 dias e seletor de liga.
+- **Integração com "Meu Set"**: botão **"Ver Preço de Compra"** no inspetor de cada slot e clique direto nos chips de Uniques recomendados (`Snakebite`, `Ming's Heart`, `Olroth's Resolve`, etc.) para consultar o preço de compra instantaneamente.
+- **7 novos ícones oficiais de moedas do PoE 2** (`Chaos`, `Alchemy`, `Regal`, `Vaal`, `Annulment`, `Chance`, `Mirror`) adicionados localmente em `src/renderer/assets/icons/`.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added

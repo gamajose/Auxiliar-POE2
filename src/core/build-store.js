@@ -26,11 +26,15 @@ class BuildStore {
       activeBuildId: DEFAULT_BUILD.id,
       builds: [DEFAULT_BUILD],
       equippedGear: {},
+      marketHistory: [],
       settings: {
         soundEnabled: true,
         autoSyncFilter: false,
         autoSyncPlanner: true,
         autoCaptureGear: true,
+        marketAutoCheck: true,
+        marketLeague: '',
+        marketStatus: 'available',
         customLogPath: '',
         overlayBounds: null,
         locked: false,
@@ -47,8 +51,20 @@ class BuildStore {
     if (typeof parsed.settings.autoCaptureGear === 'undefined') {
       parsed.settings.autoCaptureGear = true;
     }
+    if (typeof parsed.settings.marketAutoCheck === 'undefined') {
+      parsed.settings.marketAutoCheck = true;
+    }
+    if (typeof parsed.settings.marketLeague === 'undefined') {
+      parsed.settings.marketLeague = '';
+    }
+    if (typeof parsed.settings.marketStatus === 'undefined') {
+      parsed.settings.marketStatus = 'available';
+    }
     if (!parsed.equippedGear || typeof parsed.equippedGear !== 'object') {
       parsed.equippedGear = {};
+    }
+    if (!Array.isArray(parsed.marketHistory)) {
+      parsed.marketHistory = [];
     }
     const preset = parsed.builds.find((b) => b && b.id === DEFAULT_BUILD.id);
     if (preset && Array.isArray(preset.phases)) {
@@ -173,6 +189,51 @@ class BuildStore {
     this.data.equippedGear = {};
     this.save();
     return {};
+  }
+
+  updateEquippedSlotMarketPrice(slotId, marketRes) {
+    if (!slotId || !this.data.equippedGear || !this.data.equippedGear[slotId] || !marketRes || !marketRes.hasData) {
+      return;
+    }
+    this.data.equippedGear[slotId].marketPrice = {
+      sellFair: marketRes.sellFair,
+      buyMin: marketRes.buyMin,
+      verdictTier: marketRes.verdictTier,
+      verdictLabel: marketRes.verdictLabel,
+      league: marketRes.league,
+      checkedAt: Date.now()
+    };
+    this.save();
+  }
+
+  getMarketHistory() {
+    return Array.isArray(this.data.marketHistory) ? [...this.data.marketHistory] : [];
+  }
+
+  recordMarketCheck(marketRes) {
+    if (!marketRes || !marketRes.ok) return;
+    if (!Array.isArray(this.data.marketHistory)) this.data.marketHistory = [];
+    const entry = {
+      itemName: marketRes.itemName || 'Item',
+      baseType: marketRes.baseType || '',
+      rarity: marketRes.rarity || '',
+      itemClass: marketRes.itemClass || '',
+      league: marketRes.league || '',
+      hasData: Boolean(marketRes.hasData),
+      sellFair: marketRes.sellFair || null,
+      buyMin: marketRes.buyMin || null,
+      verdictTier: marketRes.verdictTier || 'UNKNOWN',
+      verdictLabel: marketRes.verdictLabel || '',
+      total: marketRes.total || 0,
+      tradeUrl: marketRes.tradeUrl || '',
+      checkedAt: Date.now()
+    };
+    // Deduplicate immediate same-item re-checks
+    this.data.marketHistory = [
+      entry,
+      ...this.data.marketHistory.filter((h) => !(h.itemName === entry.itemName && (Date.now() - h.checkedAt) < 120000))
+    ].slice(0, 25);
+    this.save();
   }
 }
 

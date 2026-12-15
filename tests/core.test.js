@@ -9,7 +9,16 @@ const path = require('path');
 const { DEFAULT_BUILD } = require('../src/core/default-build');
 const { BuildStore } = require('../src/core/build-store');
 const { parseLogLine } = require('../src/core/client-watcher');
-const { evaluateClipboardItem } = require('../src/core/item-evaluator');
+const { evaluateClipboardItem, parsePoeItem } = require('../src/core/item-evaluator');
+const {
+  buildStatTemplateIndex,
+  buildModFiltersForItem,
+  convertToExalted,
+  formatDualPrice,
+  analyzeMarketListings,
+  buildBuyPresetForSlot,
+  MarketPriceEngine
+} = require('../src/core/market-price');
 const { generateHybridFilter } = require('../src/core/filter-generator');
 const { parseImportedPayload } = require('../src/core/mobalytics-importer');
 const {
@@ -222,6 +231,167 @@ test('slot-specific evaluation checks Boots move_speed and saves equipped set in
   assert.equal(st.getEquippedGear().boots, undefined);
   st.clearAllEquippedGear();
   assert.deepEqual(st.getEquippedGear(), {});
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('parsePoeItem extracts weapon pDPS, currency stack size and structured mods', () => {
+  const daggerClip = [
+    'Classe do Item: Adagas',
+    'Raridade: Raro',
+    'Lâmina Mortal',
+    'Adaga de Vidro',
+    '--------',
+    'Dano Físico: 60-120',
+    'Ataques por Segundo: 1.50',
+    '--------',
+    'Nível do Item: 72',
+    '--------',
+    '+15% de Chance de Acerto Crítico (implícito)',
+    '--------',
+    'Velocidade de ataque aumentada em 18%',
+    '+68 de vida máxima'
+  ].join('\n');
+
+  const parsed = parsePoeItem(daggerClip);
+  assert.equal(parsed.isPortuguese, true);
+  assert.equal(parsed.equipmentStats.pdps, 135);
+  assert.equal(parsed.equipmentStats.aps, 1.5);
+  assert.equal(parsed.parsedMods[0].kind, 'implicit');
+  assert.equal(parsed.parsedMods[1].avgValue, 18);
+
+  const divClip = [
+    'Classe do Item: Moeda Empilhável',
+    'Raridade: Moeda',
+    'Orbe Divino',
+    '--------',
+    'Tamanho da Pilha: 3/20'
+  ].join('\n');
+  const divParsed = parsePoeItem(divClip);
+  assert.equal(divParsed.bucket, 'currency');
+  assert.equal(divParsed.stackSize, 3);
+
+  const evalDiv = evaluateClipboardItem(divClip, DEFAULT_BUILD, 50);
+  assert.equal(evalDiv.kind, 'currency');
+  assert.equal(evalDiv.badge, 'MOEDA / ITEM');
+});
+
+test('market-price converts currencies, filters price-fixers and computes Sell vs Buy', () => {
+  const rates = { divineToExalted: 160, divineToChaos: 20, chaosToExalted: 8, byId: { divine: 160, exalted: 1, chaos: 8 } };
+  assert.equal(convertToExalted(2, 'divine', rates), 320);
+  assert.equal(convertToExalted(5, 'chaos', rates), 40);
+
+  const dualDiv = formatDualPrice(240, rates);
+  assert.equal(dualDiv.currency, 'divine');
+  assert.equal(dualDiv.primary, '1.5 Div');
+
+  const dualEx = formatDualPrice(24, rates);
+  assert.equal(dualEx.currency, 'exalted');
+  assert.equal(dualEx.primary, '24 Ex');
+
+  // 1 Ex outlier should be filtered out when median is ~20 Ex
+  const fakeListings = [
+    { listing: { price: { amount: 1, currency: 'exalted' }, indexed: new Date().toISOString() }, item: { name: 'Fixer', ilvl: 75 } },
+    { listing: { price: { amount: 16, currency: 'exalted' }, indexed: new Date().toISOString() }, item: { name: 'Real 1', ilvl: 75 } },
+    { listing: { price: { amount: 20, currency: 'exalted' }, indexed: new Date().toISOString() }, item: { name: 'Real 2', ilvl: 76 } },
+    { listing: { price: { amount: 3, currency: 'chaos' }, indexed: new Date().toISOString() }, item: { name: 'Real 3', ilvl: 77 } },
+    { listing: { price: { amount: 28, currency: 'exalted' }, indexed: new Date().toISOString() }, item: { name: 'Real 4', ilvl: 78 } }
+  ];
+
+  const analysis = analyzeMarketListings(fakeListings, 42, rates);
+  assert.equal(analysis.hasData, true);
+  assert.equal(analysis.buyMin.exalted, 16);
+  assert.ok(analysis.sellFair.exalted >= 20 && analysis.sellFair.exalted <= 24);
+  assert.equal(analysis.verdictTier, 'GOOD');
+  assert.equal(analysis.confidence, 'high');
+});
+
+test('MarketPriceEngine checks currency & rare items and runs Buy Simulator with mocked APIs', async () => {
+  const mockFetch = async (url) => {
+    const jsonResp = (obj) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => obj });
+    if (url.includes('/data/leagues')) {
+      return jsonResp({ result: [{ id: 'TestLeague', realm: 'poe2', text: 'TestLeague' }] });
+    }
+    if (url.includes('poe.ninja')) {
+      return jsonResp({
+        core: { primary: 'divine', rates: { exalted: 150, chaos: 25 }, items: [{ id: 'divine', name: 'Divine Orb' }, { id: 'exalted', name: 'Exalted Orb' }, { id: 'chaos', name: 'Chaos Orb' }] },
+        items: [{ id: 'divine', name: 'Divine Orb' }],
+        lines: [{ id: 'divine', primaryValue: 1, volumePrimaryValue: 5000, sparkline: { totalChange: 12.5 } }]
+      });
+    }
+    if (url.includes('/data/stats')) {
+      return jsonResp({
+        result: [{
+          id: 'explicit',
+          entries: [
+            { id: 'explicit.stat_2250533757', text: 'Velocidade de movimento aumentada em #%' },
+            { id: 'explicit.stat_3299347043', text: '# de vida máxima' }
+          ]
+        }]
+      });
+    }
+    if (url.includes('/data/items')) {
+      return jsonResp({ result: [] });
+    }
+    if (url.includes('/api/trade2/search/')) {
+      return jsonResp({ id: 'q123', total: 18, result: ['id1', 'id2', 'id3'] });
+    }
+    if (url.includes('/api/trade2/fetch/')) {
+      return jsonResp({
+        result: [
+          { listing: { price: { amount: 12, currency: 'exalted' }, indexed: new Date().toISOString(), method: 'psapi' }, item: { name: 'Botas A', typeLine: 'Botas de Couro', ilvl: 70 } },
+          { listing: { price: { amount: 15, currency: 'exalted' }, indexed: new Date().toISOString(), method: 'psapi' }, item: { name: 'Botas B', typeLine: 'Botas de Couro', ilvl: 72 } },
+          { listing: { price: { amount: 20, currency: 'exalted' }, indexed: new Date().toISOString(), method: 'psapi' }, item: { name: 'Botas C', typeLine: 'Botas de Couro', ilvl: 74 } }
+        ]
+      });
+    }
+    return jsonResp({});
+  };
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poe2-market-test-'));
+  const engine = new MarketPriceEngine({ cacheDir: tmpDir, fetchImpl: mockFetch });
+
+  // 1. Currency price check (2x Divine Orb)
+  const divItem = parsePoeItem('Classe do Item: Moeda Empilhável\nRaridade: Moeda\nOrbe Divino\n--------\nTamanho da Pilha: 2/20');
+  const divRes = await engine.checkItemPrice(divItem);
+  assert.equal(divRes.ok, true);
+  assert.equal(divRes.source, 'poe.ninja');
+  assert.equal(divRes.sellFair.primary, '2 Div');
+  assert.equal(divRes.verdictTier, 'JACKPOT');
+
+  // 2. Rare Boots price check (mod template matching + Sell/Buy analysis)
+  const bootsItem = parsePoeItem([
+    'Classe do Item: Botas', 'Raridade: Raro', 'Passos Velozes', 'Botas de Couro',
+    '--------', 'Nível do Item: 70', '--------',
+    'Velocidade de movimento aumentada em 25%',
+    '+80 de vida máxima'
+  ].join('\n'));
+  const bootsRes = await engine.checkItemPrice(bootsItem);
+  assert.equal(bootsRes.ok, true);
+  assert.equal(bootsRes.hasData, true);
+  assert.equal(bootsRes.sellFair.primary, '15 Ex');
+  assert.equal(bootsRes.buyMin.primary, '12 Ex');
+  assert.equal(bootsRes.modFilters[0].id, 'explicit.stat_2250533757');
+  assert.equal(bootsRes.modFilters[0].min, 20);
+
+  // 3. Buy Simulator preset & query
+  const buyPreset = buildBuyPresetForSlot('boots', DEFAULT_BUILD.phases[0]);
+  assert.equal(buyPreset.category, 'armour.boots');
+  assert.ok(buyPreset.filters.some((f) => f.id === 'pseudo.pseudo_increased_movement_speed'));
+  const buyRes = await engine.estimateBuyPrice(buyPreset);
+  assert.equal(buyRes.ok, true);
+  assert.equal(buyRes.buyMin.primary, '12 Ex');
+
+  // 4. BuildStore persists market history & slot market price
+  const st = new BuildStore(tmpDir);
+  st.recordMarketCheck(bootsRes);
+  assert.equal(st.getMarketHistory().length, 1);
+  assert.equal(st.getMarketHistory()[0].itemName, 'Passos Velozes');
+
+  // 5. Stat template index builds cleanly
+  const idx = buildStatTemplateIndex([{ id: 'explicit', entries: [{ id: 'explicit.stat_1', text: '# de vida máxima' }] }]);
+  const matched = buildModFiltersForItem(bootsItem, idx);
+  assert.ok(matched.some((m) => m.id === 'explicit.stat_1'));
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

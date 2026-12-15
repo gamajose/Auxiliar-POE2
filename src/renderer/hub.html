@@ -18,6 +18,10 @@
           <img class="nav-img" src="assets/icons/slot-body.webp" alt="Set" />
           <span>Meu Set</span>
         </button>
+        <button class="nav-btn" data-tab="market" title="Mercado · Preço de Venda &amp; Compra (Alt+D)">
+          <img class="nav-img" src="assets/icons/currency-exalted.webp" alt="Mercado" />
+          <span>Mercado</span>
+        </button>
         <button class="nav-btn" data-tab="skills" title="Skills &amp; Gemas">
           <img class="nav-img" src="assets/icons/skill-acidic-concoction.webp" alt="Skills" />
           <span>Skills</span>
@@ -99,6 +103,174 @@
           <!-- Right: Selected Slot Inspector -->
           <div class="panel inspector-panel">
             <div id="slotInspector" class="inspector-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB MARKET: MERCADO (Price Check Venda + Simulador de Compra + Cotações poe.ninja) -->
+      <section id="tab-market" class="tab">
+        <!-- Live Currency Ticker & League Controls -->
+        <div class="market-top-bar">
+          <div class="market-rates-strip">
+            <div class="rate-chip">
+              <img src="assets/icons/currency-divine.webp" alt="Div" />
+              <span>1 Div =</span>
+              <strong id="mkDivEx">-- Ex</strong>
+              <span class="rate-sep">·</span>
+              <strong id="mkDivChaos">-- Chaos</strong>
+            </div>
+            <div class="rate-chip">
+              <img src="assets/icons/currency-chaos.webp" alt="Chaos" />
+              <span>1 Chaos =</span>
+              <strong id="mkChaosEx">-- Ex</strong>
+            </div>
+          </div>
+          <div class="market-controls">
+            <select id="mkLeagueSelect" class="select select-sm" title="Liga do Mercado"></select>
+            <select id="mkStatusSelect" class="select select-sm" title="Tipo de anúncio">
+              <option value="available">Instant Buyout + Online</option>
+              <option value="securable">Só Instant Buyout</option>
+              <option value="any">Todos os Anúncios</option>
+            </select>
+            <label class="toggle-chip" title="Consultar preço automaticamente ao dar Ctrl+C em um item no jogo">
+              <input id="mkAutoCheckToggle" type="checkbox" checked />
+              <span>Auto Ctrl+C</span>
+            </label>
+            <button id="btnRefreshMarket" class="btn btn-ghost btn-sm" title="Atualizar cotação ao vivo">Atualizar</button>
+          </div>
+        </div>
+
+        <!-- Sub-mode tabs: Venda (Ctrl+C) | Simular Compra | Cotações -->
+        <div class="market-subnav">
+          <div class="seg-group">
+            <button class="seg-btn active" data-mk-view="sell">Avaliar Venda (Ctrl+C)</button>
+            <button class="seg-btn" data-mk-view="buy">Simular Compra ("Quanto Custa?")</button>
+            <button class="seg-btn" data-mk-view="rates">Cotações (Moedas &amp; Runas)</button>
+          </div>
+          <span class="market-shortcut-tip">No jogo: <span class="kbd">Ctrl+C</span> avalia · <span class="kbd">Alt+D</span> abre filtro no overlay</span>
+        </div>
+
+        <!-- SUBVIEW 1: AVALIAR VENDA (Item Copiado via Ctrl+C + Histórico) -->
+        <div id="mkView-sell" class="mk-view active">
+          <div class="market-split">
+            <div class="panel market-col-main">
+              <div class="panel-head">
+                <span id="mkSellHeader">ÚLTIMO ITEM COPIADO (CTRL+C)</span>
+                <div class="row-tight">
+                  <button id="btnMkRequerySell" class="btn btn-em btn-sm">Rebuscar</button>
+                  <button id="btnMkOpenSellTrade" class="btn btn-ghost btn-sm">Trade Oficial ↗</button>
+                </div>
+              </div>
+              <div id="mkSellBody" class="mk-scroll-body">
+                <div class="mk-empty">
+                  Passe o mouse em qualquer item no Path of Exile 2 e aperte <span class="kbd">Ctrl+C</span> para avaliar automaticamente quanto ele vale para <strong>vender</strong> ou <strong>comprar</strong> no mercado.
+                </div>
+              </div>
+            </div>
+
+            <div class="panel market-col-side">
+              <div class="panel-head">
+                <span>HISTÓRICO DE AVALIAÇÕES</span>
+                <span id="mkHistoryCount" class="pill pill-dim">0</span>
+              </div>
+              <div id="mkHistoryList" class="mk-scroll-body"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBVIEW 2: SIMULADOR DE COMPRA ("Se eu fosse comprar um item assim, quanto custaria?") -->
+        <div id="mkView-buy" class="mk-view">
+          <div class="market-split">
+            <div class="panel market-col-builder">
+              <div class="panel-head">
+                <span>MONTAR ITEM QUE QUERO COMPRAR</span>
+                <button id="btnBuyLoadBuild" class="btn btn-cyan btn-sm" title="Preencher automaticamente com os atributos ideais da sua Build">Ideais da Build</button>
+              </div>
+
+              <div class="buy-form">
+                <div class="buy-row-2">
+                  <label class="field">
+                    <span>SLOT / CATEGORIA</span>
+                    <select id="buySlotSelect" class="select">
+                      <option value="boots">Botas</option>
+                      <option value="weapon">Adaga (Arma)</option>
+                      <option value="bow">Arco</option>
+                      <option value="crossbow">Besta</option>
+                      <option value="quarterstaff">Bastão</option>
+                      <option value="wand">Varinha</option>
+                      <option value="helmet">Elmo</option>
+                      <option value="body">Peitoral</option>
+                      <option value="gloves">Luvas</option>
+                      <option value="amulet">Amuleto</option>
+                      <option value="ring">Anel</option>
+                      <option value="belt">Cinto</option>
+                      <option value="offhand">Aljava</option>
+                      <option value="shield">Escudo</option>
+                      <option value="focus">Foco</option>
+                      <option value="flask">Frasco de Vida</option>
+                      <option value="jewel">Joia</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>OU NOME DE UNIQUE (OPCIONAL)</span>
+                    <input id="buyUniqueInput" class="input" type="text" placeholder="Ex: Snakebite, Ming's Heart..." />
+                  </label>
+                </div>
+
+                <div class="buy-row-3">
+                  <label class="field">
+                    <span>pDPS MÍN. (ARMA)</span>
+                    <input id="buyMinPdps" class="input" type="number" min="0" placeholder="Ex: 200" />
+                  </label>
+                  <label class="field">
+                    <span>ESPÍRITO MÍN.</span>
+                    <input id="buyMinSpirit" class="input" type="number" min="0" placeholder="Ex: 35" />
+                  </label>
+                  <label class="field">
+                    <span>iLv MÍNIMO</span>
+                    <input id="buyMinIlvl" class="input" type="number" min="0" placeholder="Ex: 65" />
+                  </label>
+                </div>
+
+                <div class="buy-stats-head">
+                  <span>ATRIBUTOS DESEJADOS</span>
+                  <div class="row-tight">
+                    <select id="buyAddStatSelect" class="select select-sm"></select>
+                    <button id="btnBuyAddStat" class="btn btn-ghost btn-sm">+ Adicionar</button>
+                  </div>
+                </div>
+
+                <div id="buyStatsList" class="buy-stats-list"></div>
+
+                <button id="btnBuyRunSearch" class="btn btn-em" style="width:100%;justify-content:center">
+                  <img class="btn-ico" src="assets/icons/currency-divine.webp" alt="" />
+                  <span>Calcular Quanto Custa Comprar</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="panel market-col-results">
+              <div class="panel-head">
+                <span id="mkBuyResHeader">ESTIMATIVA DE COMPRA AO VIVO</span>
+                <button id="btnMkOpenBuyTrade" class="btn btn-ghost btn-sm hidden">Abrir no Trade Oficial ↗</button>
+              </div>
+              <div id="mkBuyResults" class="mk-scroll-body">
+                <div class="mk-empty">
+                  Escolha um slot (ou digite um Unique da build), ajuste os atributos desejados e clique em <strong>Calcular Quanto Custa Comprar</strong> para ver o preço real em Exalted &amp; Divine no mercado.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBVIEW 3: COTAÇÕES AO VIVO (poe.ninja) -->
+        <div id="mkView-rates" class="mk-view">
+          <div class="panel grow">
+            <div class="panel-head">
+              <span>COTAÇÕES AO VIVO · MOEDAS, RUNAS, ESSÊNCIAS &amp; FRAGMENTOS</span>
+              <input id="mkRatesFilter" class="input input-sm" type="search" placeholder="Filtrar moeda, runa, essência..." />
+            </div>
+            <div id="mkRatesTable" class="rates-grid mk-scroll-body"></div>
           </div>
         </div>
       </section>
@@ -239,6 +411,7 @@
             <span>EVENTOS EM TEMPO REAL</span>
             <div class="row-tight">
               <span class="kbd">Ctrl+C</span>
+              <span class="kbd">Alt+D</span>
               <span class="kbd">Alt+H</span>
               <span class="kbd">Alt+L</span>
             </div>
