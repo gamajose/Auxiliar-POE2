@@ -9,11 +9,17 @@ const state = {
   build: null,
   live: null,
   passiveProgress: null,
-  settings: { soundEnabled: true, locked: false, phaseOverride: 'auto' },
+  settings: { soundEnabled: true, locked: false, phaseOverride: 'auto', marketAutoCheck: true },
   selectedSkill: null,
   showPassives: false,
   verifiedGems: new Set(),
-  hideTimer: null
+  hideTimer: null,
+  marketMeta: null,
+  lastMarketResult: null,
+  lastParsedItem: null,
+  drawerOpen: false,
+  drawerModFilters: [],
+  drawerEqFilters: {}
 };
 
 const els = {
@@ -25,6 +31,8 @@ const els = {
   zonePill: document.getElementById('zonePill'),
   passivePill: document.getElementById('passivePill'),
   passiveCountText: document.getElementById('passiveCountText'),
+  marketPill: document.getElementById('marketPill'),
+  divRateText: document.getElementById('divRateText'),
   btnSound: document.getElementById('btnSound'),
   btnLock: document.getElementById('btnLock'),
   btnHub: document.getElementById('btnHub'),
@@ -39,21 +47,56 @@ const els = {
   evalName: document.getElementById('evalName'),
   evalBadge: document.getElementById('evalBadge'),
   evalSlot: document.getElementById('evalSlot'),
-  evalTags: document.getElementById('evalTags')
+  evalTags: document.getElementById('evalTags'),
+  evalMarketStrip: document.getElementById('evalMarketStrip'),
+  evalMarketIcon: document.getElementById('evalMarketIcon'),
+  evalMarketText: document.getElementById('evalMarketText'),
+  evalMarketTier: document.getElementById('evalMarketTier'),
+  btnExpandMarket: document.getElementById('btnExpandMarket'),
+  priceDrawer: document.getElementById('priceDrawer'),
+  pdOrbIcon: document.getElementById('pdOrbIcon'),
+  pdItemName: document.getElementById('pdItemName'),
+  pdItemMeta: document.getElementById('pdItemMeta'),
+  pdBtnBuySim: document.getElementById('pdBtnBuySim'),
+  pdBtnTrade: document.getElementById('pdBtnTrade'),
+  pdBtnClose: document.getElementById('pdBtnClose'),
+  pdSellFast: document.getElementById('pdSellFast'),
+  pdSellFastSub: document.getElementById('pdSellFastSub'),
+  pdSellFair: document.getElementById('pdSellFair'),
+  pdSellFairSub: document.getElementById('pdSellFairSub'),
+  pdBuyMin: document.getElementById('pdBuyMin'),
+  pdBuyMinSub: document.getElementById('pdBuyMinSub'),
+  pdFiltersWrap: document.getElementById('pdFiltersWrap'),
+  pdBtnResearch: document.getElementById('pdBtnResearch'),
+  pdEqFilters: document.getElementById('pdEqFilters'),
+  pdModList: document.getElementById('pdModList'),
+  pdListingsTitle: document.getElementById('pdListingsTitle'),
+  pdLeagueTag: document.getElementById('pdLeagueTag'),
+  pdListings: document.getElementById('pdListings')
 };
+
+function escapeHtml(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 function playChime(verdict) {
   if (!state.settings.soundEnabled) return;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const now = ctx.currentTime;
-    const notes = verdict === 'MATCH'
-      ? [587.33, 880]
-      : verdict === 'FUTURE'
-        ? [523.25, 659.25]
-        : verdict === 'OK'
-          ? [440]
-          : [220];
+    const notes = verdict === 'JACKPOT'
+      ? [587.33, 783.99, 1046.5]
+      : verdict === 'MATCH'
+        ? [587.33, 880]
+        : verdict === 'FUTURE'
+          ? [523.25, 659.25]
+          : verdict === 'OK'
+            ? [440]
+            : [220];
 
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -97,6 +140,11 @@ function renderHud() {
     els.passiveCountText.textContent = String((live.passives && live.passives.length) || 0);
   }
   els.passivePill.classList.toggle('active', Boolean(state.showPassives));
+
+  // Live Divine -> Exalted ticker pill
+  const divEx = state.marketMeta && state.marketMeta.rates && state.marketMeta.rates.divineToExalted;
+  els.divRateText.textContent = divEx ? `${Math.round(divEx)} Ex` : 'Mercado';
+  els.marketPill.classList.toggle('active', Boolean(state.drawerOpen));
 
   els.btnSound.classList.toggle('active', Boolean(state.settings.soundEnabled));
   els.btnSound.innerHTML = state.settings.soundEnabled ? SVG_SOUND_ON : SVG_SOUND_OFF;
@@ -143,7 +191,7 @@ function renderHud() {
         const s = document.createElement('span');
         s.className = 'sup-chip';
         if (state.verifiedGems.has(sup.toLowerCase())) s.classList.add('verified');
-        s.innerHTML = `<img src="assets/icons/gem-uncut-support.webp" alt="" /><span>${sup}</span>`;
+        s.innerHTML = `<img src="assets/icons/gem-uncut-support.webp" alt="" /><span>${escapeHtml(sup)}</span>`;
         els.supportsStrip.appendChild(s);
       }
     } else {
@@ -170,7 +218,7 @@ function renderHud() {
         else if (firstUnalloc && n.id === firstUnalloc.id) sp.classList.add('next-node');
         const icon = window.POE_ICONS.getPassiveIcon(n);
         const prefix = n.allocated ? '✓ ' : (firstUnalloc && n.id === firstUnalloc.id ? '▶ ' : '');
-        sp.innerHTML = `<img src="${icon}" alt="" /><span>${prefix}${n.name}</span>`;
+        sp.innerHTML = `<img src="${icon}" alt="" /><span>${prefix}${escapeHtml(n.name)}</span>`;
         els.passivesStrip.appendChild(sp);
       }
     } else {
@@ -185,12 +233,24 @@ function resolveEvalIcon(res) {
   if (res.kind === 'skill') return window.POE_ICONS.getSkillIcon(res.name);
   if (res.kind === 'support') return 'assets/icons/gem-uncut-support.webp';
   if (res.kind === 'gem') return 'assets/icons/gem-uncut-skill.webp';
+  if (res.kind === 'currency') return window.POE_ICONS.getCurrencyIcon(res.name);
   if (res.kind === 'unique') return window.POE_ICONS.getUniqueIcon(res.name);
   return window.POE_ICONS.getSlotIcon(res.slotId || 'body', res.slot);
 }
 
+function scheduleEvalAutoHide(ms = 9500) {
+  if (state.hideTimer) clearTimeout(state.hideTimer);
+  if (state.drawerOpen) return;
+  state.hideTimer = setTimeout(() => {
+    if (!state.drawerOpen && !els.evalCard.matches(':hover')) {
+      els.evalCard.classList.add('hidden');
+    }
+  }, ms);
+}
+
 function showEvaluation(res) {
   if (!res) return;
+  if (res.item) state.lastParsedItem = res.item;
 
   if (res.verdict === 'MATCH' && (res.kind === 'skill' || res.kind === 'support')) {
     state.verifiedGems.add(String(res.name || '').toLowerCase());
@@ -217,10 +277,11 @@ function showEvaluation(res) {
         ? '#f59e0b'
         : '#ef4444';
   els.ringFg.style.stroke = strokeColor;
-  els.scoreValue.textContent = res.kind === 'skill' || res.kind === 'support' ? (res.verdict === 'SKIP' ? '✕' : '✓') : `${pct}%`;
+  els.scoreValue.textContent = (res.kind === 'skill' || res.kind === 'support' || res.kind === 'currency')
+    ? (res.verdict === 'SKIP' ? '✕' : '✓')
+    : `${pct}%`;
   els.scoreValue.style.color = strokeColor;
 
-  // Render crisp stat icon badges (green ✓ for hit, red ✕ for missing)
   els.evalTags.innerHTML = '';
   if (Array.isArray(res.statChecks) && res.statChecks.length) {
     const hits = res.statChecks.filter((c) => c.hit).slice(0, 4);
@@ -236,25 +297,256 @@ function showEvaluation(res) {
     ].join('');
   }
 
-  playChime(res.verdict);
+  // Show market strip trigger even if auto-check is off
+  els.evalMarketStrip.classList.remove('hidden');
+  els.evalMarketTier.classList.add('hidden');
+  els.evalMarketIcon.src = 'assets/icons/currency-exalted.webp';
+  els.evalMarketText.innerHTML = '<span class="m-dim">Clique em Filtrar ou Alt+D para checar preço</span>';
 
-  if (state.hideTimer) clearTimeout(state.hideTimer);
-  state.hideTimer = setTimeout(() => {
-    if (!els.evalCard.matches(':hover')) {
-      els.evalCard.classList.add('hidden');
+  playChime(res.verdict);
+  scheduleEvalAutoHide(9500);
+}
+
+function showMarketLoading(info) {
+  els.evalMarketStrip.classList.remove('hidden');
+  els.evalMarketTier.classList.add('hidden');
+  els.evalMarketIcon.src = 'assets/icons/currency-divine.webp';
+  els.evalMarketText.innerHTML = `<span class="m-dim">Consultando mercado PoE 2 (${escapeHtml(info && info.itemName ? info.itemName : 'item')})...</span>`;
+  if (state.drawerOpen) {
+    els.pdListings.innerHTML = '<div class="pd-empty">Consultando anúncios ao vivo no Trade2...</div>';
+  }
+  scheduleEvalAutoHide(14000);
+}
+
+function renderMarketStrip(res) {
+  els.evalMarketStrip.classList.remove('hidden');
+  if (!res || !res.ok) {
+    els.evalMarketIcon.src = 'assets/icons/currency-exalted.webp';
+    els.evalMarketTier.classList.add('hidden');
+    els.evalMarketText.innerHTML = `<span class="m-dim">${escapeHtml((res && res.error) || 'Mercado indisponível')}</span>`;
+    return;
+  }
+
+  if (!res.hasData) {
+    els.evalMarketIcon.src = 'assets/icons/currency-exalted.webp';
+    els.evalMarketTier.className = 'market-tier-pill UNKNOWN';
+    els.evalMarketTier.textContent = '0 ANÚNCIOS';
+    els.evalMarketText.innerHTML = '<span class="m-dim">Sem itens idênticos · Ajuste os filtros (Alt+D)</span>';
+    return;
+  }
+
+  const sell = res.sellFair || { primary: '--', secondary: '', currency: 'exalted' };
+  const buy = res.buyMin || { primary: '--', secondary: '' };
+  els.evalMarketIcon.src = window.POE_ICONS.getCurrencyIcon(sell.currency);
+
+  const secPart = sell.secondary ? ` <span class="m-dim">(${escapeHtml(sell.secondary)})</span>` : '';
+  els.evalMarketText.innerHTML = `VENDA <span class="m-sell">~${escapeHtml(sell.primary)}</span>${secPart} · COMPRA <span class="m-buy">${escapeHtml(buy.primary)}</span>`;
+
+  els.evalMarketTier.className = `market-tier-pill ${res.verdictTier || 'GOOD'}`;
+  els.evalMarketTier.textContent = res.verdictLabel || res.verdictTier || 'MERCADO';
+
+  if (res.verdictTier === 'JACKPOT') {
+    playChime('JACKPOT');
+  }
+  scheduleEvalAutoHide(11000);
+}
+
+function renderPriceDrawer() {
+  const res = state.lastMarketResult;
+  if (!res) {
+    els.pdItemName.textContent = 'Price Check · Mercado PoE 2';
+    els.pdItemMeta.textContent = 'Passe o mouse em um item no jogo e aperte Ctrl+C';
+    els.pdSellFast.textContent = '--';
+    els.pdSellFastSub.textContent = '--';
+    els.pdSellFair.textContent = '--';
+    els.pdSellFairSub.textContent = '--';
+    els.pdBuyMin.textContent = '--';
+    els.pdBuyMinSub.textContent = '--';
+    els.pdFiltersWrap.classList.add('hidden');
+    els.pdListings.innerHTML = '<div class="pd-empty">Nenhum item consultado ainda. Dê Ctrl+C em qualquer item no PoE 2 ou clique em "Comprar" para simular um item do zero.</div>';
+    return;
+  }
+
+  const sellFast = res.sellFast || { primary: '--', secondary: '' };
+  const sellFair = res.sellFair || { primary: '--', secondary: '', currency: 'exalted' };
+  const buyMin = res.buyMin || { primary: '--', secondary: '' };
+
+  els.pdOrbIcon.src = window.POE_ICONS.getCurrencyIcon(sellFair.currency);
+  els.pdItemName.textContent = res.itemName || 'Item';
+  const metaParts = [res.baseType && res.baseType !== res.itemName ? res.baseType : res.itemClass, res.rarity, res.itemLevel ? `iLv ${res.itemLevel}` : ''].filter(Boolean);
+  if (res.relaxed) metaParts.push('Filtro flexibilizado');
+  els.pdItemMeta.textContent = metaParts.join(' · ') || 'Trade 2';
+
+  els.pdSellFast.textContent = res.hasData ? sellFast.primary : '--';
+  els.pdSellFastSub.textContent = res.hasData ? (sellFast.secondary || 'Venda rápida') : 'Sem dados';
+
+  els.pdSellFair.textContent = res.hasData ? sellFair.primary : '--';
+  els.pdSellFairSub.textContent = res.hasData
+    ? (sellFair.secondary ? `${sellFair.secondary} · ${res.verdictLabel || ''}` : (res.verdictLabel || 'Mediana'))
+    : (res.error || 'Ajuste filtros');
+
+  els.pdBuyMin.textContent = res.hasData ? buyMin.primary : '--';
+  els.pdBuyMinSub.textContent = res.hasData ? `${res.total || 0} no mercado` : '0 resultados';
+
+  els.pdLeagueTag.textContent = res.league || 'PoE 2';
+
+  // Sync local editable mod & equipment filters
+  state.drawerModFilters = (res.modFilters || []).map((m) => ({ ...m }));
+  state.drawerEqFilters = { ...(res.equipmentFilters || {}) };
+
+  const hasFilters = state.drawerModFilters.length > 0 || state.drawerEqFilters.minPdps || state.drawerEqFilters.minSpirit || state.drawerEqFilters.minIlvl;
+  if (hasFilters) {
+    els.pdFiltersWrap.classList.remove('hidden');
+
+    // Equipment filter toggles (pDPS, Spirit, iLv)
+    const eqChips = [];
+    if (state.drawerEqFilters.minPdps) {
+      eqChips.push(`<label class="pd-eq-chip"><input type="checkbox" data-eq="usePdps" ${state.drawerEqFilters.usePdps ? 'checked' : ''} /> pDPS ≥ <input class="pd-min-input" type="number" data-eq-val="minPdps" value="${state.drawerEqFilters.minPdps}" /></label>`);
     }
-  }, 8500);
+    if (state.drawerEqFilters.minSpirit) {
+      eqChips.push(`<label class="pd-eq-chip"><input type="checkbox" data-eq="useSpirit" ${state.drawerEqFilters.useSpirit ? 'checked' : ''} /> Espírito ≥ <input class="pd-min-input" type="number" data-eq-val="minSpirit" value="${state.drawerEqFilters.minSpirit}" /></label>`);
+    }
+    if (state.drawerEqFilters.minIlvl) {
+      eqChips.push(`<label class="pd-eq-chip"><input type="checkbox" data-eq="useIlvl" ${state.drawerEqFilters.useIlvl ? 'checked' : ''} /> iLv ≥ <input class="pd-min-input" type="number" data-eq-val="minIlvl" value="${state.drawerEqFilters.minIlvl}" /></label>`);
+    }
+    els.pdEqFilters.innerHTML = eqChips.join('');
+
+    els.pdModList.innerHTML = state.drawerModFilters.map((m, idx) => `
+      <div class="pd-mod-row ${m.enabled ? 'active' : ''}">
+        <label class="pd-mod-left">
+          <input type="checkbox" data-mod-idx="${idx}" ${m.enabled ? 'checked' : ''} />
+          <span class="pd-mod-text" title="${escapeHtml(m.text)}">${escapeHtml(m.text)}</span>
+        </label>
+        ${m.rolledValue !== null && typeof m.rolledValue !== 'undefined'
+          ? `<input class="pd-min-input" type="number" step="any" data-mod-min="${idx}" value="${m.min !== null && typeof m.min !== 'undefined' ? m.min : ''}" placeholder="mín" title="Valor mínimo para busca (Item tem ${m.rolledValue})" />`
+          : ''}
+      </div>
+    `).join('');
+
+    els.pdModList.querySelectorAll('input[data-mod-idx]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const idx = Number(cb.dataset.modIdx);
+        state.drawerModFilters[idx].enabled = cb.checked;
+        cb.closest('.pd-mod-row').classList.toggle('active', cb.checked);
+      });
+    });
+    els.pdModList.querySelectorAll('input[data-mod-min]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const idx = Number(inp.dataset.modMin);
+        state.drawerModFilters[idx].min = inp.value === '' ? null : Number(inp.value);
+      });
+    });
+    els.pdEqFilters.querySelectorAll('input[data-eq]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        state.drawerEqFilters[cb.dataset.eq] = cb.checked;
+      });
+    });
+    els.pdEqFilters.querySelectorAll('input[data-eq-val]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        state.drawerEqFilters[inp.dataset.eqVal] = inp.value === '' ? null : Number(inp.value);
+      });
+    });
+  } else {
+    els.pdFiltersWrap.classList.add('hidden');
+  }
+
+  // Live listings table
+  if (res.source === 'poe.ninja') {
+    const unit = res.unitPrice ? res.unitPrice.primary : sellFair.primary;
+    const trend = Number(res.change7d) || 0;
+    const trendTxt = trend === 0 ? 'estável' : `${trend > 0 ? '+' : ''}${trend}% em 7d`;
+    els.pdListingsTitle.textContent = 'COTAÇÃO DIRETA (POE.NINJA)';
+    els.pdListings.innerHTML = `
+      <div class="pd-listing-row">
+        <span class="pd-l-price"><img src="${window.POE_ICONS.getCurrencyIcon(sellFair.currency)}" alt="" />${escapeHtml(unit)}</span>
+        <span class="pd-l-item">Preço unitário · Pilha x${res.stackSize || 1} = ${escapeHtml(sellFair.primary)}</span>
+        <span class="pd-l-meta">${escapeHtml(trendTxt)}</span>
+      </div>
+    `;
+  } else if (Array.isArray(res.listings) && res.listings.length) {
+    els.pdListingsTitle.textContent = `ANÚNCIOS AO VIVO (${res.total || res.listings.length} encontrados)`;
+    els.pdListings.innerHTML = res.listings.slice(0, 10).map((l) => {
+      const ico = window.POE_ICONS.getCurrencyIcon(l.priceCurrency);
+      const ib = l.instantBuyout ? '<span class="pd-ib-tag">INSTANT</span>' : '';
+      return `
+        <div class="pd-listing-row">
+          <span class="pd-l-price"><img src="${ico}" alt="" />${escapeHtml(l.displayPrice)}</span>
+          <span class="pd-l-item" title="${escapeHtml((l.mods || []).join(' | '))}">${escapeHtml(l.itemName || res.itemName)}</span>
+          <span class="pd-l-meta">${ib}${l.itemLevel ? `iLv ${l.itemLevel}` : ''} · ${escapeHtml(l.ageText)}</span>
+        </div>
+      `;
+    }).join('');
+  } else {
+    els.pdListingsTitle.textContent = 'ANÚNCIOS AO VIVO NO MERCADO';
+    els.pdListings.innerHTML = `<div class="pd-empty">${escapeHtml(res.error || 'Nenhum anúncio encontrado com esses filtros. Desmarque algum atributo e clique em Rebuscar.')}</div>`;
+  }
+}
+
+function setDrawerOpen(open) {
+  state.drawerOpen = Boolean(open);
+  els.priceDrawer.classList.toggle('hidden', !state.drawerOpen);
+  els.marketPill.classList.toggle('active', state.drawerOpen);
+  window.poeHud.setOverlayExpanded(state.drawerOpen);
+  if (state.drawerOpen) {
+    if (state.hideTimer) clearTimeout(state.hideTimer);
+    renderPriceDrawer();
+  } else {
+    scheduleEvalAutoHide(3000);
+  }
+}
+
+async function runDrawerResearch() {
+  if (!state.lastParsedItem) return;
+  els.pdBtnResearch.disabled = true;
+  els.pdBtnResearch.textContent = '...';
+  try {
+    await window.poeHud.checkMarketItem({
+      parsedItem: state.lastParsedItem,
+      modFilters: state.drawerModFilters,
+      equipmentFilters: state.drawerEqFilters
+    });
+  } finally {
+    els.pdBtnResearch.disabled = false;
+    els.pdBtnResearch.textContent = 'Rebuscar';
+  }
 }
 
 els.evalCard.addEventListener('mouseleave', () => {
-  if (state.hideTimer) clearTimeout(state.hideTimer);
-  state.hideTimer = setTimeout(() => els.evalCard.classList.add('hidden'), 2500);
+  if (!state.drawerOpen) scheduleEvalAutoHide(2800);
 });
 
 els.passivePill.addEventListener('click', () => {
   state.showPassives = !state.showPassives;
   if (state.showPassives) state.selectedSkill = null;
   renderHud();
+});
+
+els.marketPill.addEventListener('click', () => {
+  setDrawerOpen(!state.drawerOpen);
+});
+
+els.btnExpandMarket.addEventListener('click', () => {
+  if (!state.lastMarketResult && state.lastParsedItem) {
+    window.poeHud.checkMarketItem({ parsedItem: state.lastParsedItem });
+  }
+  setDrawerOpen(true);
+});
+
+els.pdBtnClose.addEventListener('click', () => setDrawerOpen(false));
+els.pdBtnResearch.addEventListener('click', runDrawerResearch);
+els.pdBtnBuySim.addEventListener('click', () => {
+  setDrawerOpen(false);
+  window.poeHud.openHubTab('market');
+});
+els.pdBtnTrade.addEventListener('click', () => {
+  const url = state.lastMarketResult && state.lastMarketResult.tradeUrl;
+  if (url) window.poeHud.openTradeUrl(url);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.drawerOpen) {
+    setDrawerOpen(false);
+  }
 });
 
 els.btnSound.addEventListener('click', () => {
@@ -267,6 +559,7 @@ els.btnHub.addEventListener('click', () => {
   window.poeHud.openHub();
 });
 els.btnHide.addEventListener('click', () => {
+  if (state.drawerOpen) setDrawerOpen(false);
   window.poeHud.toggleOverlay();
 });
 
@@ -282,6 +575,32 @@ window.poeHud.onEvaluation((res) => {
   showEvaluation(res);
 });
 
+window.poeHud.onMarketMeta((meta) => {
+  state.marketMeta = meta;
+  if (meta && meta.lastResult && !state.lastMarketResult) {
+    state.lastMarketResult = meta.lastResult;
+    state.lastParsedItem = meta.lastItem || null;
+  }
+  renderHud();
+});
+
+window.poeHud.onMarketLoading((info) => {
+  showMarketLoading(info);
+});
+
+window.poeHud.onMarketResult((res) => {
+  state.lastMarketResult = res;
+  if (res && res.parsedItem) state.lastParsedItem = res.parsedItem;
+  renderMarketStrip(res);
+  if (state.drawerOpen) renderPriceDrawer();
+});
+
+window.poeHud.onTogglePriceDrawer((payload) => {
+  if (payload && payload.lastItem) state.lastParsedItem = payload.lastItem;
+  if (payload && payload.lastResult) state.lastMarketResult = payload.lastResult;
+  setDrawerOpen(!state.drawerOpen);
+});
+
 window.poeHud.getInitialState().then((payload) => {
   state.build = payload.build;
   state.live = payload.live;
@@ -289,3 +608,10 @@ window.poeHud.getInitialState().then((payload) => {
   state.passiveProgress = payload.passiveProgress;
   renderHud();
 });
+
+window.poeHud.getMarketMeta().then((meta) => {
+  if (meta) {
+    state.marketMeta = meta;
+    renderHud();
+  }
+}).catch(() => {});

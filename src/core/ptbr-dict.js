@@ -86,7 +86,47 @@ const ITEM_CLASS_MAP = {
   'uncut support gems': 'Uncut Support Gems',
   'gemas de suporte brutas': 'Uncut Support Gems',
   'uncut spirit gems': 'Uncut Spirit Gems',
-  'gemas de espírito brutas': 'Uncut Spirit Gems'
+  'gemas de espírito brutas': 'Uncut Spirit Gems',
+
+  // Currency, Socketables, Jewels, Maps/Waystones
+  'stackable currency': 'Stackable Currency',
+  'currency': 'Stackable Currency',
+  'moeda empilhável': 'Stackable Currency',
+  'moeda empilhavel': 'Stackable Currency',
+  'moedas': 'Stackable Currency',
+  'moeda': 'Stackable Currency',
+  'socketable': 'Socketable',
+  'encaixável': 'Socketable',
+  'encaixavel': 'Socketable',
+  'runes': 'Runes',
+  'runas': 'Runes',
+  'soul cores': 'Soul Cores',
+  'núcleos de alma': 'Soul Cores',
+  'nucleos de alma': 'Soul Cores',
+  'omens': 'Omens',
+  'presságios': 'Omens',
+  'pressagios': 'Omens',
+  'jewels': 'Jewels',
+  'joias': 'Jewels',
+  'jóias': 'Jewels',
+  'waystones': 'Waystones',
+  'pedras de caminho': 'Waystones',
+  'tablets': 'Tablets',
+  'tábuas': 'Tablets',
+  'tabuas': 'Tablets',
+  'pinnacle keys': 'Pinnacle Keys',
+  'chaves de pináculo': 'Pinnacle Keys',
+  'trial coins': 'Trial Coins',
+  'moedas de provação': 'Trial Coins',
+  'inscribed ultimatum': 'Inscribed Ultimatum',
+  'ultimato inscrito': 'Inscribed Ultimatum',
+  'relics': 'Relics',
+  'relíquias': 'Relics',
+  'reliquias': 'Relics',
+  'expedition logbooks': 'Expedition Logbooks',
+  'diários de expedição': 'Expedition Logbooks',
+  'talismans': 'Talismans',
+  'talismãs de arma': 'Talismans'
 };
 
 const RARITY_MAP = {
@@ -345,8 +385,16 @@ function getSlotBucket(itemClass) {
     'Skill Gems', 'Support Gems', 'Spirit Gems',
     'Uncut Skill Gems', 'Uncut Support Gems', 'Uncut Spirit Gems'
   ]);
+  const currency = new Set([
+    'Stackable Currency', 'Socketable', 'Runes', 'Soul Cores', 'Omens',
+    'Pinnacle Keys', 'Trial Coins', 'Inscribed Ultimatum', 'Expedition Logbooks'
+  ]);
+  const maps = new Set(['Waystones', 'Tablets', 'Relics']);
 
   if (gems.has(itemClass)) return 'gem';
+  if (currency.has(itemClass)) return 'currency';
+  if (maps.has(itemClass)) return 'map';
+  if (itemClass === 'Jewels') return 'jewel';
   if (weapons.has(itemClass)) return 'weapon';
   if (armour.has(itemClass)) return 'armour';
   if (jewellery.has(itemClass)) return 'jewellery';

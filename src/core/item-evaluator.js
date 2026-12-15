@@ -19,10 +19,12 @@ function isPoeClipboardText(text) {
 }
 
 /**
- * Parses a raw PoE 2 Ctrl+C item/gem block (PT-BR or EN).
+ * Parses a raw PoE 2 Ctrl+C item/gem/currency block (PT-BR or EN).
  */
 function parsePoeItem(rawText) {
   if (!isPoeClipboardText(rawText)) return null;
+
+  const isPortuguese = /^(?:Classe do Item|Raridade)\s*:/im.test(rawText);
 
   const sections = rawText
     .replace(/\r\n/g, '\n')
@@ -58,11 +60,61 @@ function parsePoeItem(rawText) {
 
   let itemLevel = null;
   let gemLevel = null;
+  let quality = null;
+  let stackSize = null;
+  let sockets = null;
+  let waystoneTier = null;
+  let corrupted = false;
+  let unidentified = false;
+
+  // Equipment stats extracted from property section
+  let physMin = 0;
+  let physMax = 0;
+  let eleMin = 0;
+  let eleMax = 0;
+  let chaosMin = 0;
+  let chaosMax = 0;
+  let aps = null;
+  let armour = null;
+  let evasion = null;
+  let energyShield = null;
+  let spirit = null;
+
   const modLines = [];
+  const parsedMods = [];
+
+  // Track which sections are property/requirement/flavor vs mod sections
+  const isMetaLine = (line) => /^(?:Requirements|Requisitos|Sockets|Engastes|Corrupted|Corrompido|Unidentified|N[ãa]o Identificado|Quality|Qualidade|Stack Size|Tamanho da Pilha|Cost|Custo|Cast Time|Tempo de Conjura|Attack Speed|Velocidade de Ataque|Attacks per Second|Ataques por Segundo|Critical Hit Chance|Chance de Acerto Cr[ií]tico|Physical Damage|Dano F[ií]sico|Elemental Damage|Dano Elemental|Fire Damage|Dano de Fogo|Cold Damage|Dano de Gelo|Lightning Damage|Dano El[eé]trico|Chaos Damage|Dano de Caos|Weapon Range|Alcance da Arma|Armour|Armadura|Evasion Rating|Evas[ãa]o|Energy Shield|Escudo de Energia|Block Chance|Chance de Bloqueio|Spirit|Esp[ií]rito|Waystone Tier|Grau da Pedra|Recovers|Recupera|Consumes|Consome|Currently has|Atualmente tem|Place into|Coloque em|Right click|Clique com o bot[ãa]o direito|Shift click|Clique com Shift|Requires|Requer|Level|N[íi]vel|Str|Dex|Int|For|Des)\s*:/i.test(line);
+
+  const parseRangeSum = (str) => {
+    let min = 0;
+    let max = 0;
+    const matches = str.matchAll(/(\d+)\s*-\s*(\d+)/g);
+    for (const m of matches) {
+      min += parseInt(m[1], 10);
+      max += parseInt(m[2], 10);
+    }
+    return { min, max };
+  };
 
   for (let i = 1; i < sections.length; i++) {
     const sec = sections[i];
+    // Skip pure Requirements section
+    if (/^(?:Requirements|Requisitos)\s*:/i.test(sec[0])) continue;
+    // Skip pure flavour/help text sections (e.g. "Right click...", "Place into...", or lore after corrupted/mods)
+    if (sec.every((l) => /^(?:Right click|Clique com o bot|Place into|Coloque em|Shift click|Can be socketed|Pode ser encaixad|Click to|Use this)/i.test(l))) {
+      continue;
+    }
+
     for (const line of sec) {
+      if (/^(?:Corrupted|Corrompido)$/i.test(line)) {
+        corrupted = true;
+        continue;
+      }
+      if (/^(?:Unidentified|N[ãa]o Identificado)$/i.test(line)) {
+        unidentified = true;
+        continue;
+      }
       const ilvlMatch = line.match(/^(?:Item Level|N[íi]vel do Item)\s*:\s*(\d+)/i);
       if (ilvlMatch) {
         itemLevel = parseInt(ilvlMatch[1], 10);
@@ -73,18 +125,139 @@ function parsePoeItem(rawText) {
         gemLevel = parseInt(glvlMatch[1], 10);
         continue;
       }
-      // Skip metadata lines
-      if (/^(?:Requirements|Requisitos|Sockets|Engastes|Corrupted|Corrompido|Quality|Qualidade|Stack Size|Tamanho da Pilha|Cost|Custo|Cast Time|Tempo de Conjura)/i.test(line)) {
+      const qualMatch = line.match(/^(?:Quality|Qualidade)\s*:\s*\+?(\d+)%/i);
+      if (qualMatch) {
+        quality = parseInt(qualMatch[1], 10);
         continue;
       }
+      const stackMatch = line.match(/^(?:Stack Size|Tamanho da Pilha)\s*:\s*(\d[\d,.]*)\s*\/\s*(\d[\d,.]*)/i);
+      if (stackMatch) {
+        stackSize = parseInt(stackMatch[1].replace(/[.,]/g, ''), 10);
+        continue;
+      }
+      const sockMatch = line.match(/^(?:Sockets|Engastes)\s*:\s*(.+)$/i);
+      if (sockMatch) {
+        const sCount = (sockMatch[1].match(/[RGBWAS]/gi) || []).length;
+        sockets = sCount || null;
+        continue;
+      }
+      const wsMatch = line.match(/^(?:Waystone Tier|Grau da Pedra de Caminho)\s*:\s*(\d+)/i);
+      if (wsMatch) {
+        waystoneTier = parseInt(wsMatch[1], 10);
+        continue;
+      }
+
+      // Equipment properties (only present in early property section, always have ":")
+      const physMatch = line.match(/^(?:Physical Damage|Dano F[ií]sico)\s*:\s*(.+)$/i);
+      if (physMatch) {
+        const r = parseRangeSum(physMatch[1]);
+        physMin = r.min;
+        physMax = r.max;
+        continue;
+      }
+      const eleMatch = line.match(/^(?:Elemental Damage|Dano Elemental|Fire Damage|Dano de Fogo|Cold Damage|Dano de Gelo|Lightning Damage|Dano El[eé]trico)\s*:\s*(.+)$/i);
+      if (eleMatch) {
+        const r = parseRangeSum(eleMatch[1]);
+        eleMin += r.min;
+        eleMax += r.max;
+        continue;
+      }
+      const chaosDmgMatch = line.match(/^(?:Chaos Damage|Dano de Caos)\s*:\s*(.+)$/i);
+      if (chaosDmgMatch) {
+        const r = parseRangeSum(chaosDmgMatch[1]);
+        chaosMin += r.min;
+        chaosMax += r.max;
+        continue;
+      }
+      const apsMatch = line.match(/^(?:Attacks per Second|Ataques por Segundo)\s*:\s*(\d+(?:[.,]\d+)?)/i);
+      if (apsMatch) {
+        aps = parseFloat(apsMatch[1].replace(',', '.'));
+        continue;
+      }
+      const arMatch = line.match(/^(?:Armour|Armadura)\s*:\s*(\d+)/i);
+      if (arMatch) {
+        armour = parseInt(arMatch[1], 10);
+        continue;
+      }
+      const evMatch = line.match(/^(?:Evasion Rating|Evas[ãa]o)\s*:\s*(\d+)/i);
+      if (evMatch) {
+        evasion = parseInt(evMatch[1], 10);
+        continue;
+      }
+      const esMatch = line.match(/^(?:Energy Shield|Escudo de Energia)\s*:\s*(\d+)/i);
+      if (esMatch) {
+        energyShield = parseInt(esMatch[1], 10);
+        continue;
+      }
+      const spMatch = line.match(/^(?:Spirit|Esp[ií]rito)\s*:\s*(\d+)/i);
+      if (spMatch) {
+        spirit = parseInt(spMatch[1], 10);
+        continue;
+      }
+
+      if (isMetaLine(line)) continue;
+
       modLines.push(line);
+
+      // Parse mod kind & numeric values for Trade API matching
+      let kind = 'explicit';
+      let cleanText = line;
+      if (/\((?:implicit|impl[ií]cito)\)\s*$/i.test(cleanText)) {
+        kind = 'implicit';
+        cleanText = cleanText.replace(/\s*\((?:implicit|impl[ií]cito)\)\s*$/i, '').trim();
+      } else if (/\((?:rune|runa)\)\s*$/i.test(cleanText)) {
+        kind = 'rune';
+        cleanText = cleanText.replace(/\s*\((?:rune|runa)\)\s*$/i, '').trim();
+      } else if (/\((?:enchant|encantamento)\)\s*$/i.test(cleanText)) {
+        kind = 'enchant';
+        cleanText = cleanText.replace(/\s*\((?:enchant|encantamento)\)\s*$/i, '').trim();
+      } else if (/\((?:fractured|trincado)\)\s*$/i.test(cleanText)) {
+        kind = 'fractured';
+        cleanText = cleanText.replace(/\s*\((?:fractured|trincado)\)\s*$/i, '').trim();
+      } else if (/\((?:desecrated|profanado)\)\s*$/i.test(cleanText)) {
+        kind = 'desecrated';
+        cleanText = cleanText.replace(/\s*\((?:desecrated|profanado)\)\s*$/i, '').trim();
+      } else if (/\((?:crafted|criado)\)\s*$/i.test(cleanText)) {
+        kind = 'crafted';
+        cleanText = cleanText.replace(/\s*\((?:crafted|criado)\)\s*$/i, '').trim();
+      }
+
+      const nums = [...cleanText.matchAll(/[+-]?\d+(?:[.,]\d+)?/g)]
+        .map((m) => parseFloat(m[0].replace(',', '.')))
+        .filter((n) => Number.isFinite(n));
+      const avgValue = nums.length
+        ? Math.round((nums.reduce((a, b) => a + Math.abs(b), 0) / nums.length) * 100) / 100
+        : null;
+
+      parsedMods.push({
+        raw: line,
+        text: cleanText,
+        kind,
+        values: nums,
+        avgValue
+      });
     }
   }
 
-  const bucket = rarity === 'Gem' ? 'gem' : getSlotBucket(itemClass);
+  let pdps = null;
+  let edps = null;
+  let dps = null;
+  if (aps && (physMax > 0 || eleMax > 0 || chaosMax > 0)) {
+    if (physMax > 0) pdps = Math.round(((physMin + physMax) / 2) * aps * 10) / 10;
+    if (eleMax > 0) edps = Math.round(((eleMin + eleMax) / 2) * aps * 10) / 10;
+    const cdps = chaosMax > 0 ? ((chaosMin + chaosMax) / 2) * aps : 0;
+    dps = Math.round(((pdps || 0) + (edps || 0) + cdps) * 10) / 10;
+  }
+
+  const bucket = rarity === 'Gem'
+    ? 'gem'
+    : rarity === 'Currency'
+      ? 'currency'
+      : getSlotBucket(itemClass);
 
   return {
     raw: rawText,
+    isPortuguese,
     itemClass,
     itemClassRaw,
     rarity,
@@ -92,8 +265,25 @@ function parsePoeItem(rawText) {
     baseType,
     itemLevel,
     gemLevel,
+    quality,
+    stackSize,
+    sockets,
+    waystoneTier,
+    corrupted,
+    unidentified,
+    equipmentStats: {
+      pdps,
+      edps,
+      dps,
+      aps,
+      ar: armour,
+      ev: evasion,
+      es: energyShield,
+      spirit
+    },
     bucket,
-    modLines
+    modLines,
+    parsedMods
   };
 }
 
@@ -409,6 +599,33 @@ function evaluateGear(parsed, build, activePhase) {
   };
 }
 
+function evaluateCurrencyOrTradeable(parsed) {
+  const isMap = parsed.bucket === 'map';
+  const isJewel = parsed.bucket === 'jewel';
+  const kind = isMap ? 'map' : isJewel ? 'jewel' : 'currency';
+  const badge = isMap ? 'MAPA / WAYSTONE' : isJewel ? 'JOIA' : 'MOEDA / ITEM';
+  const tags = [];
+  if (parsed.stackSize && parsed.stackSize > 1) tags.push(`x${parsed.stackSize}`);
+  if (parsed.waystoneTier) tags.push(`Tier ${parsed.waystoneTier}`);
+  if (parsed.itemLevel) tags.push(`iLv ${parsed.itemLevel}`);
+  return {
+    verdict: 'FUTURE',
+    score: 100,
+    kind,
+    slotId: null,
+    name: parsed.name,
+    baseType: parsed.baseType,
+    rarity: parsed.rarity,
+    itemLevel: parsed.itemLevel,
+    slot: parsed.itemClass || 'Currency',
+    badge,
+    matchedTags: tags,
+    missingTags: [],
+    statChecks: [],
+    item: parsed
+  };
+}
+
 function evaluateClipboardItem(rawText, build, currentLevel) {
   const parsed = parsePoeItem(rawText);
   if (!parsed) return null;
@@ -416,6 +633,9 @@ function evaluateClipboardItem(rawText, build, currentLevel) {
   const activePhase = getPhaseForLevel(build, currentLevel);
   if (parsed.bucket === 'gem') {
     return evaluateGem(parsed, build, activePhase);
+  }
+  if (parsed.bucket === 'currency' || parsed.bucket === 'map' || parsed.bucket === 'jewel') {
+    return evaluateCurrencyOrTradeable(parsed);
   }
   return evaluateGear(parsed, build, activePhase);
 }

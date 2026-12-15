@@ -33,8 +33,16 @@ const appState = {
   builds: [],
   build: null,
   live: null,
-  settings: { phaseOverride: 'auto' },
+  settings: { phaseOverride: 'auto', marketAutoCheck: true, marketStatus: 'available', marketLeague: '' },
   equippedGear: {},
+  marketHistory: [],
+  marketMeta: null,
+  lastMarketResult: null,
+  lastParsedItem: null,
+  sellModFilters: [],
+  sellEqFilters: {},
+  buyFilters: [],
+  lastBuyResult: null,
   selectedSlot: 'weapon',
   filterInfo: null,
   plannerInfo: null,
@@ -163,10 +171,13 @@ function renderPaperdoll(phase) {
   const uniques = (phase && phase.uniques) || [];
   if (uniques.length) {
     ub.classList.remove('hidden');
-    ub.innerHTML = `<span class="insp-section-title" style="margin-right:4px">UNIQUES:</span>` + uniques.map((u) => {
+    ub.innerHTML = `<span class="insp-section-title" style="margin-right:4px">UNIQUES (PREÇO):</span>` + uniques.map((u) => {
       const ico = window.POE_ICONS.getUniqueIcon(u);
-      return `<span class="unique-chip"><img src="${ico}" alt="" /><span>${escapeHtml(u)}</span></span>`;
+      return `<button type="button" class="unique-chip clickable" data-bar-unique="${escapeHtml(u)}" title="Ver quanto custa comprar ${escapeHtml(u)} no mercado"><img src="${ico}" alt="" /><span>${escapeHtml(u)}</span></button>`;
     }).join('');
+    ub.querySelectorAll('[data-bar-unique]').forEach((btn) => {
+      btn.addEventListener('click', () => openBuySimulatorForUnique(btn.dataset.barUnique));
+    });
   } else {
     ub.classList.add('hidden');
     ub.innerHTML = '';
@@ -236,12 +247,32 @@ function renderSlotInspector(phase) {
   const slotUniques = getSlotRecommendedUniques(phase, slotId);
   const slotUniquesHtml = slotUniques.length
     ? `<div>
-         <div class="insp-section-title" style="margin-bottom:6px">UNIQUE RECOMENDADO PARA ${meta.label.toUpperCase()}</div>
+         <div class="insp-section-title" style="margin-bottom:6px">UNIQUE RECOMENDADO PARA ${meta.label.toUpperCase()} (CLIQUE P/ VER PREÇO)</div>
          <div class="pill-cloud">
-           ${slotUniques.map((u) => `<span class="unique-chip"><img src="${window.POE_ICONS.getUniqueIcon(u)}" alt="" /><span>${escapeHtml(u)}</span></span>`).join('')}
+           ${slotUniques.map((u) => `<button type="button" class="unique-chip clickable" data-buy-unique="${escapeHtml(u)}" title="Ver quanto custa comprar ${escapeHtml(u)} no mercado"><img src="${window.POE_ICONS.getUniqueIcon(u)}" alt="" /><span>${escapeHtml(u)}</span></button>`).join('')}
          </div>
        </div>`
     : '';
+
+  const mp = eq && eq.marketPrice;
+  const mpValHtml = mp && mp.sellFair
+    ? `<div class="insp-market-val">
+         <img src="${window.POE_ICONS.getCurrencyIcon(mp.sellFair.currency)}" alt="" />
+         <span>Mercado: Venda ~${escapeHtml(mp.sellFair.primary)} ${mp.buyMin ? `· Compra ${escapeHtml(mp.buyMin.primary)}` : ''}</span>
+       </div>`
+    : `<div class="insp-market-val">
+         <img src="assets/icons/currency-exalted.webp" alt="" />
+         <span>Quer comprar um upgrade para ${escapeHtml(meta.label)}?</span>
+       </div>`;
+
+  const marketBarHtml = `
+    <div class="insp-market-bar">
+      ${mpValHtml}
+      <button id="btnInspBuyUpgrade" class="btn btn-cyan btn-sm" title="Simular quanto custa comprar este slot no mercado ao vivo">
+        Ver Preço de Compra
+      </button>
+    </div>
+  `;
 
   const clearBtnHtml = eq
     ? `<button id="btnClearCurrentSlot" class="btn btn-danger" style="padding:4px 9px;font-size:11px">Limpar Slot</button>`
@@ -261,6 +292,7 @@ function renderSlotInspector(phase) {
     </div>
 
     ${avoidHtml}
+    ${marketBarHtml}
 
     <div class="insp-section-title">
       <span>O QUE TER EM ${meta.label.toUpperCase()} (${phase ? phase.short : ''})</span>
@@ -277,6 +309,19 @@ function renderSlotInspector(phase) {
       window.poeHud.clearGearSlot(slotId);
     });
   }
+
+  const btnBuyUp = $('btnInspBuyUpgrade');
+  if (btnBuyUp) {
+    btnBuyUp.addEventListener('click', () => {
+      openBuySimulatorForSlot(slotId);
+    });
+  }
+
+  container.querySelectorAll('[data-buy-unique]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openBuySimulatorForUnique(btn.dataset.buyUnique);
+    });
+  });
 }
 
 function renderAll() {
@@ -448,14 +493,452 @@ function setStatus(id, msg, isErr = false) {
 }
 
 // Nav switching
+function switchMainTab(tabId) {
+  document.querySelectorAll('.nav-btn[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabId));
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${tabId}`));
+}
+
+function switchMarketSubView(viewId) {
+  document.querySelectorAll('[data-mk-view]').forEach((b) => b.classList.toggle('active', b.dataset.mkView === viewId));
+  document.querySelectorAll('.mk-view').forEach((v) => v.classList.toggle('active', v.id === `mkView-${viewId}`));
+}
+
 document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.nav-btn[data-tab]').forEach((b) => b.classList.remove('active'));
-    document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
-    btn.classList.add('active');
-    $(`tab-${btn.dataset.tab}`).classList.add('active');
+  btn.addEventListener('click', () => switchMainTab(btn.dataset.tab));
+});
+
+document.querySelectorAll('[data-mk-view]').forEach((btn) => {
+  btn.addEventListener('click', () => switchMarketSubView(btn.dataset.mkView));
+});
+
+/* ---------------- MARKET TAB (SELL, BUY SIMULATOR, LIVE RATES) ---------------- */
+
+function renderMarketTopBar() {
+  const meta = appState.marketMeta || {};
+  const rates = meta.rates || {};
+  $('mkDivEx').textContent = rates.divineToExalted ? `${Math.round(rates.divineToExalted)} Ex` : '-- Ex';
+  $('mkDivChaos').textContent = rates.divineToChaos ? `${Math.round(rates.divineToChaos * 10) / 10} Chaos` : '-- Chaos';
+  $('mkChaosEx').textContent = rates.chaosToExalted ? `${Math.round(rates.chaosToExalted * 10) / 10} Ex` : '-- Ex';
+
+  const leagueSel = $('mkLeagueSelect');
+  const leagues = meta.leagues || [];
+  if (leagues.length) {
+    const activeLeague = appState.settings.marketLeague || meta.activeLeague || leagues[0].id;
+    leagueSel.innerHTML = leagues.map((l) => `<option value="${escapeHtml(l.id)}" ${l.id === activeLeague ? 'selected' : ''}>${escapeHtml(l.text || l.id)}</option>`).join('');
+  }
+
+  $('mkStatusSelect').value = appState.settings.marketStatus || meta.status || 'available';
+  $('mkAutoCheckToggle').checked = appState.settings.marketAutoCheck !== false;
+
+  // Populate Buy Simulator "Add Stat" catalog dropdown once
+  const addSel = $('buyAddStatSelect');
+  const catalog = meta.buyStatCatalog || [];
+  if (catalog.length && !addSel.options.length) {
+    addSel.innerHTML = catalog.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join('');
+  }
+}
+
+function renderMarketHistory() {
+  const list = $('mkHistoryList');
+  const hist = appState.marketHistory || [];
+  $('mkHistoryCount').textContent = String(hist.length);
+
+  if (!hist.length) {
+    list.innerHTML = '<div class="mk-empty">Seus itens avaliados via Ctrl+C aparecerão aqui com o valor estimado.</div>';
+    return;
+  }
+
+  list.innerHTML = hist.map((h) => {
+    const p = h.sellFair || { primary: '--', currency: 'exalted' };
+    const ico = window.POE_ICONS.getCurrencyIcon(p.currency);
+    const dt = h.checkedAt ? new Date(h.checkedAt).toTimeString().slice(0, 5) : '';
+    return `
+      <div class="mk-hist-row" data-open-trade="${escapeHtml(h.tradeUrl || '')}" title="Clique para abrir no Trade Oficial">
+        <div class="mk-hist-left">
+          <div class="mk-hist-name">${escapeHtml(h.itemName)}</div>
+          <div class="mk-hist-sub">${escapeHtml(h.itemClass || h.rarity || '')} · ${escapeHtml(h.verdictLabel || '')} · ${dt}</div>
+        </div>
+        <div class="mk-hist-price">
+          <img src="${ico}" alt="" />
+          <span>${escapeHtml(p.primary)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  list.querySelectorAll('.mk-hist-row[data-open-trade]').forEach((row) => {
+    row.addEventListener('click', () => {
+      if (row.dataset.openTrade) window.poeHud.openTradeUrl(row.dataset.openTrade);
+    });
+  });
+}
+
+function renderMarketListingsHtml(res) {
+  if (!res) return '';
+  if (res.source === 'poe.ninja') {
+    const sf = res.sellFair || { primary: '--', currency: 'exalted' };
+    const unit = res.unitPrice ? res.unitPrice.primary : sf.primary;
+    const trend = Number(res.change7d) || 0;
+    const trendCls = trend > 0 ? 'pill-em' : trend < 0 ? 'pill-red' : 'pill-dim';
+    return `
+      <div class="mk-listing-row">
+        <span class="mk-listing-price"><img src="${window.POE_ICONS.getCurrencyIcon(sf.currency)}" alt="" />${escapeHtml(unit)}</span>
+        <span class="mk-listing-name">Cotação direta poe.ninja · Pilha x${res.stackSize || 1} = <strong>${escapeHtml(sf.primary)}</strong></span>
+        <span class="pill ${trendCls}">${trend > 0 ? '+' : ''}${trend}% (7d)</span>
+      </div>
+    `;
+  }
+  if (!Array.isArray(res.listings) || !res.listings.length) {
+    return `<div class="mk-empty">${escapeHtml(res.error || 'Nenhum anúncio encontrado para esses critérios.')}</div>`;
+  }
+  return res.listings.map((l) => {
+    const ico = window.POE_ICONS.getCurrencyIcon(l.priceCurrency);
+    const ib = l.instantBuyout ? '<span class="pill pill-em" style="font-size:9px;padding:1px 5px">INSTANT</span>' : '';
+    return `
+      <div class="mk-listing-row">
+        <span class="mk-listing-price"><img src="${ico}" alt="" />${escapeHtml(l.displayPrice)}</span>
+        <span class="mk-listing-name" title="${escapeHtml((l.mods || []).join(' | '))}">${escapeHtml(l.itemName || res.itemName || 'Item')}</span>
+        <span class="mk-listing-meta">${ib}${l.itemLevel ? `iLv ${l.itemLevel}` : ''} · ${escapeHtml(l.ageText)}</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderMarketSellView(loadingInfo = null) {
+  const body = $('mkSellBody');
+  const header = $('mkSellHeader');
+
+  if (loadingInfo) {
+    header.textContent = `CONSULTANDO: ${loadingInfo.itemName || 'ITEM'}...`;
+    body.innerHTML = '<div class="mk-empty">Buscando anúncios reais no mercado do Path of Exile 2...</div>';
+    return;
+  }
+
+  const res = appState.lastMarketResult;
+  if (!res) {
+    header.textContent = 'ÚLTIMO ITEM COPIADO (CTRL+C)';
+    body.innerHTML = `
+      <div class="mk-empty">
+        Passe o mouse em qualquer item no Path of Exile 2 e aperte <span class="kbd">Ctrl+C</span> para avaliar automaticamente quanto ele vale para <strong>vender</strong> ou <strong>comprar</strong> no mercado.
+      </div>
+    `;
+    return;
+  }
+
+  header.textContent = `${res.itemName || 'ITEM'} · ${res.league || ''}`;
+  appState.sellModFilters = (res.modFilters || []).map((m) => ({ ...m }));
+  appState.sellEqFilters = { ...(res.equipmentFilters || {}) };
+
+  const sf = res.sellFast || { primary: '--', secondary: '', currency: 'exalted' };
+  const sm = res.sellFair || { primary: '--', secondary: '', currency: 'exalted' };
+  const bm = res.buyMin || { primary: '--', secondary: '', currency: 'exalted' };
+
+  const modRowsHtml = appState.sellModFilters.length
+    ? `
+      <div class="insp-section-title" style="margin-top:4px">ATRIBUTOS USADOS NA BUSCA (MARQUE/AJUSTE E CLIQUE EM REBUSCAR)</div>
+      <div class="mk-mod-filter-box">
+        ${appState.sellModFilters.map((m, idx) => `
+          <div class="mk-mod-item ${m.enabled ? 'checked' : ''}">
+            <label>
+              <input type="checkbox" data-sell-mod="${idx}" ${m.enabled ? 'checked' : ''} />
+              <span title="${escapeHtml(m.text)}">${escapeHtml(m.text)}</span>
+            </label>
+            ${m.rolledValue !== null && typeof m.rolledValue !== 'undefined'
+              ? `<input class="mk-num-inp" type="number" step="any" data-sell-min="${idx}" value="${m.min !== null && typeof m.min !== 'undefined' ? m.min : ''}" placeholder="mín" />`
+              : ''}
+          </div>
+        `).join('')}
+      </div>
+    `
+    : '';
+
+  body.innerHTML = `
+    <div class="mk-price-cards">
+      <div class="mk-pcard">
+        <span class="mk-pcard-k">VENDA RÁPIDA</span>
+        <div class="mk-pcard-v"><img src="${window.POE_ICONS.getCurrencyIcon(sf.currency)}" alt="" /><span>${escapeHtml(sf.primary)}</span></div>
+        <span class="mk-pcard-s">${escapeHtml(sf.secondary || 'Para vender rápido')}</span>
+      </div>
+      <div class="mk-pcard highlight-sell">
+        <span class="mk-pcard-k">PREÇO JUSTO (VENDA)</span>
+        <div class="mk-pcard-v gold"><img src="${window.POE_ICONS.getCurrencyIcon(sm.currency)}" alt="" /><span>${escapeHtml(sm.primary)}</span></div>
+        <span class="mk-pcard-s">${escapeHtml(sm.secondary ? `${sm.secondary} · ${res.verdictLabel || ''}` : (res.verdictLabel || 'Mediana'))}</span>
+      </div>
+      <div class="mk-pcard highlight-buy">
+        <span class="mk-pcard-k">COMPRA MÍNIMA</span>
+        <div class="mk-pcard-v cyan"><img src="${window.POE_ICONS.getCurrencyIcon(bm.currency)}" alt="" /><span>${escapeHtml(bm.primary)}</span></div>
+        <span class="mk-pcard-s">${res.total || 0} anúncios reais</span>
+      </div>
+    </div>
+    ${modRowsHtml}
+    <div class="insp-section-title" style="margin-top:4px">ANÚNCIOS AO VIVO (${res.total || 0} encontrados)</div>
+    ${renderMarketListingsHtml(res)}
+  `;
+
+  body.querySelectorAll('input[data-sell-mod]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const idx = Number(cb.dataset.sellMod);
+      appState.sellModFilters[idx].enabled = cb.checked;
+      cb.closest('.mk-mod-item').classList.toggle('checked', cb.checked);
+    });
+  });
+  body.querySelectorAll('input[data-sell-min]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.sellMin);
+      appState.sellModFilters[idx].min = inp.value === '' ? null : Number(inp.value);
+    });
+  });
+}
+
+function renderBuyStatsList() {
+  const container = $('buyStatsList');
+  if (!appState.buyFilters.length) {
+    container.innerHTML = '<div class="mk-empty" style="padding:10px">Sem atributos selecionados. Clique em "Ideais da Build" ou adicione um atributo acima.</div>';
+    return;
+  }
+
+  container.innerHTML = appState.buyFilters.map((f, idx) => `
+    <div class="buy-stat-row">
+      <label>
+        <input type="checkbox" data-buy-en="${idx}" ${f.enabled !== false ? 'checked' : ''} />
+        <span title="${escapeHtml(f.label)}">${escapeHtml(f.label)}</span>
+      </label>
+      <input class="mk-num-inp" type="number" step="any" data-buy-min="${idx}" value="${f.min !== null && typeof f.min !== 'undefined' ? f.min : ''}" placeholder="mín" />
+      <button type="button" class="buy-stat-rm" data-buy-rm="${idx}" title="Remover">✕</button>
+    </div>
+  `).join('');
+
+  container.querySelectorAll('input[data-buy-en]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      appState.buyFilters[Number(cb.dataset.buyEn)].enabled = cb.checked;
+    });
+  });
+  container.querySelectorAll('input[data-buy-min]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      appState.buyFilters[Number(inp.dataset.buyMin)].min = inp.value === '' ? null : Number(inp.value);
+    });
+  });
+  container.querySelectorAll('[data-buy-rm]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.buyFilters.splice(Number(btn.dataset.buyRm), 1);
+      renderBuyStatsList();
+    });
+  });
+}
+
+async function loadBuyPresetForSlot(slotId) {
+  const preset = await window.poeHud.getBuyPreset(slotId);
+  if (!preset) return;
+  const sel = $('buySlotSelect');
+  const mappedSlot = (slotId === 'ring1' || slotId === 'ring2') ? 'ring' : slotId;
+  if ([...sel.options].some((o) => o.value === mappedSlot)) {
+    sel.value = mappedSlot;
+  }
+  $('buyUniqueInput').value = '';
+  $('buyMinPdps').value = preset.minPdps || '';
+  $('buyMinSpirit').value = '';
+  $('buyMinIlvl').value = preset.minIlvl || '';
+  appState.buyFilters = (preset.filters || []).map((f) => ({ ...f }));
+  renderBuyStatsList();
+}
+
+async function runBuySimulatorSearch() {
+  const slotId = $('buySlotSelect').value;
+  const uniqueName = $('buyUniqueInput').value.trim();
+  const slotMap = (appState.marketMeta && appState.marketMeta.slotCategories) || {};
+  const category = (slotMap[slotId] && slotMap[slotId].category) || 'armour.boots';
+
+  const spec = {
+    league: $('mkLeagueSelect').value || undefined,
+    status: $('mkStatusSelect').value || 'available',
+    category: uniqueName ? undefined : category,
+    uniqueName: uniqueName || undefined,
+    minPdps: $('buyMinPdps').value ? Number($('buyMinPdps').value) : null,
+    minSpirit: $('buyMinSpirit').value ? Number($('buyMinSpirit').value) : null,
+    minIlvl: $('buyMinIlvl').value ? Number($('buyMinIlvl').value) : null,
+    filters: uniqueName ? [] : appState.buyFilters.filter((f) => f.enabled !== false)
+  };
+
+  $('mkBuyResHeader').textContent = 'CONSULTANDO PREÇO DE COMPRA...';
+  $('mkBuyResults').innerHTML = '<div class="mk-empty">Buscando os anúncios mais baratos no Trade2 ao vivo...</div>';
+  $('btnMkOpenBuyTrade').classList.add('hidden');
+
+  const res = await window.poeHud.searchMarketBuy(spec);
+  appState.lastBuyResult = res;
+
+  if (!res || !res.ok) {
+    $('mkBuyResHeader').textContent = 'ERRO NA CONSULTA';
+    $('mkBuyResults').innerHTML = `<div class="mk-empty">${escapeHtml((res && res.error) || 'Falha ao consultar mercado.')}</div>`;
+    return;
+  }
+
+  $('mkBuyResHeader').textContent = `${uniqueName || (slotMap[slotId] ? slotMap[slotId].label : slotId)} · ${res.total || 0} à venda (${res.league || ''})`;
+  if (res.tradeUrl) $('btnMkOpenBuyTrade').classList.remove('hidden');
+
+  const bm = res.buyMin || { primary: '--', secondary: '', currency: 'exalted' };
+  const bt = res.buyTypical || { primary: '--', secondary: '', currency: 'exalted' };
+  const sh = res.sellHigh || { primary: '--', secondary: '', currency: 'exalted' };
+
+  $('mkBuyResults').innerHTML = `
+    <div class="mk-price-cards">
+      <div class="mk-pcard highlight-buy">
+        <span class="mk-pcard-k">MAIS BARATO (COMPRA)</span>
+        <div class="mk-pcard-v cyan"><img src="${window.POE_ICONS.getCurrencyIcon(bm.currency)}" alt="" /><span>${escapeHtml(bm.primary)}</span></div>
+        <span class="mk-pcard-s">${escapeHtml(bm.secondary || 'Menor preço real')}</span>
+      </div>
+      <div class="mk-pcard highlight-sell">
+        <span class="mk-pcard-k">PREÇO MÉDIO DE COMPRA</span>
+        <div class="mk-pcard-v gold"><img src="${window.POE_ICONS.getCurrencyIcon(bt.currency)}" alt="" /><span>${escapeHtml(bt.primary)}</span></div>
+        <span class="mk-pcard-s">${escapeHtml(bt.secondary || 'Mediana do mercado')}</span>
+      </div>
+      <div class="mk-pcard">
+        <span class="mk-pcard-k">ROLLS SUPERIORES</span>
+        <div class="mk-pcard-v"><img src="${window.POE_ICONS.getCurrencyIcon(sh.currency)}" alt="" /><span>${escapeHtml(sh.primary)}</span></div>
+        <span class="mk-pcard-s">${res.total || 0} resultados</span>
+      </div>
+    </div>
+    <div class="insp-section-title" style="margin-top:4px">MENORES ANÚNCIOS DISPONÍVEIS AGORA</div>
+    ${renderMarketListingsHtml(res)}
+  `;
+}
+
+function renderRatesTable() {
+  const container = $('mkRatesTable');
+  const query = ($('mkRatesFilter').value || '').trim().toLowerCase();
+  const items = (appState.marketMeta && appState.marketMeta.topItems) || [];
+  const filtered = query
+    ? items.filter((i) => i.name.toLowerCase().includes(query) || i.category.toLowerCase().includes(query))
+    : items;
+
+  if (!filtered.length) {
+    container.innerHTML = '<div class="mk-empty">Carregando cotações ao vivo do poe.ninja...</div>';
+    return;
+  }
+
+  container.innerHTML = filtered.slice(0, 80).map((it) => {
+    const ico = window.POE_ICONS.getCurrencyIcon(it.id);
+    const disp = it.display || { primary: `${it.exalted} Ex`, secondary: '' };
+    const chg = Number(it.change7d) || 0;
+    const chgCls = chg > 1 ? 'up' : chg < -1 ? 'down' : 'flat';
+    const chgTxt = chg === 0 ? '0%' : `${chg > 0 ? '+' : ''}${chg}%`;
+    return `
+      <div class="rate-card">
+        <div class="rate-card-left">
+          <img src="${ico}" alt="" />
+          <div style="min-width:0">
+            <div class="rate-card-name" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
+            <div class="rate-card-cat">${escapeHtml(it.category)}</div>
+          </div>
+        </div>
+        <div class="rate-card-right">
+          <div class="rate-card-val">${escapeHtml(disp.primary)}</div>
+          <div class="rate-card-trend ${chgCls}">${escapeHtml(disp.secondary ? `${disp.secondary} · ${chgTxt}` : chgTxt)}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function openBuySimulatorForSlot(slotId) {
+  switchMainTab('market');
+  switchMarketSubView('buy');
+  await loadBuyPresetForSlot(slotId);
+  runBuySimulatorSearch();
+}
+
+function openBuySimulatorForUnique(uniqueName) {
+  switchMainTab('market');
+  switchMarketSubView('buy');
+  $('buyUniqueInput').value = uniqueName;
+  $('buyMinPdps').value = '';
+  $('buyMinSpirit').value = '';
+  $('buyMinIlvl').value = '';
+  runBuySimulatorSearch();
+}
+
+// Market Tab Event Listeners
+$('mkLeagueSelect').addEventListener('change', async (e) => {
+  const league = e.target.value;
+  await window.poeHud.updateSettings({ marketLeague: league });
+  const meta = await window.poeHud.refreshMarketEconomy(league);
+  if (meta && !meta.error) {
+    appState.marketMeta = meta;
+    renderMarketTopBar();
+    renderRatesTable();
+  }
+});
+
+$('mkStatusSelect').addEventListener('change', (e) => {
+  window.poeHud.updateSettings({ marketStatus: e.target.value });
+});
+
+$('mkAutoCheckToggle').addEventListener('change', (e) => {
+  window.poeHud.updateSettings({ marketAutoCheck: e.target.checked });
+});
+
+$('btnRefreshMarket').addEventListener('click', async () => {
+  $('btnRefreshMarket').disabled = true;
+  $('btnRefreshMarket').textContent = '...';
+  try {
+    const meta = await window.poeHud.refreshMarketEconomy($('mkLeagueSelect').value || null);
+    if (meta && !meta.error) {
+      appState.marketMeta = meta;
+      renderMarketTopBar();
+      renderRatesTable();
+      pushFeed('MERCADO', `Cotação atualizada (${meta.activeLeague})`, 'MATCH');
+    }
+  } finally {
+    $('btnRefreshMarket').disabled = false;
+    $('btnRefreshMarket').textContent = 'Atualizar';
+  }
+});
+
+$('btnMkRequerySell').addEventListener('click', async () => {
+  if (!appState.lastParsedItem) return;
+  renderMarketSellView({ itemName: appState.lastParsedItem.name });
+  await window.poeHud.checkMarketItem({
+    parsedItem: appState.lastParsedItem,
+    league: $('mkLeagueSelect').value || undefined,
+    status: $('mkStatusSelect').value || 'available',
+    modFilters: appState.sellModFilters,
+    equipmentFilters: appState.sellEqFilters
   });
 });
+
+$('btnMkOpenSellTrade').addEventListener('click', () => {
+  const url = appState.lastMarketResult && appState.lastMarketResult.tradeUrl;
+  if (url) window.poeHud.openTradeUrl(url);
+});
+
+$('btnBuyLoadBuild').addEventListener('click', () => {
+  loadBuyPresetForSlot($('buySlotSelect').value);
+});
+
+$('buySlotSelect').addEventListener('change', (e) => {
+  if (!$('buyUniqueInput').value.trim()) {
+    loadBuyPresetForSlot(e.target.value);
+  }
+});
+
+$('btnBuyAddStat').addEventListener('click', () => {
+  const id = $('buyAddStatSelect').value;
+  const catalog = (appState.marketMeta && appState.marketMeta.buyStatCatalog) || [];
+  const entry = catalog.find((c) => c.id === id);
+  if (!entry) return;
+  if (!appState.buyFilters.some((f) => f.id === entry.id)) {
+    appState.buyFilters.push({ id: entry.id, label: entry.label, min: entry.defaultMin, max: null, enabled: true });
+    renderBuyStatsList();
+  }
+});
+
+$('btnBuyRunSearch').addEventListener('click', runBuySimulatorSearch);
+
+$('btnMkOpenBuyTrade').addEventListener('click', () => {
+  const url = appState.lastBuyResult && appState.lastBuyResult.tradeUrl;
+  if (url) window.poeHud.openTradeUrl(url);
+});
+
+$('mkRatesFilter').addEventListener('input', renderRatesTable);
 
 $('buildSelect').addEventListener('change', (e) => {
   window.poeHud.setActiveBuild(e.target.value);
@@ -544,10 +1027,13 @@ window.poeHud.onState((payload) => {
   if (payload.live) appState.live = payload.live;
   if (payload.settings) appState.settings = payload.settings;
   if (payload.equippedGear) appState.equippedGear = payload.equippedGear;
+  if (payload.marketHistory) appState.marketHistory = payload.marketHistory;
   if (payload.filterInfo) appState.filterInfo = payload.filterInfo;
   if (payload.plannerInfo) appState.plannerInfo = payload.plannerInfo;
   if (payload.passiveProgress) appState.passiveProgress = payload.passiveProgress;
   renderAll();
+  renderMarketTopBar();
+  renderMarketHistory();
 });
 
 window.poeHud.onLiveEvent((ev) => {
@@ -560,11 +1046,41 @@ window.poeHud.onLiveEvent((ev) => {
 });
 
 window.poeHud.onEvaluation((res) => {
+  if (res && res.item) appState.lastParsedItem = res.item;
   if (res && res.savedSlot) {
     appState.selectedSlot = res.savedSlot;
     renderAll();
   }
   pushFeed(res.badge || res.verdict, `${res.name} (${res.score}%)`, res.verdict);
+});
+
+window.poeHud.onMarketMeta((meta) => {
+  appState.marketMeta = meta;
+  if (meta && meta.history) appState.marketHistory = meta.history;
+  if (meta && meta.lastItem && !appState.lastParsedItem) appState.lastParsedItem = meta.lastItem;
+  if (meta && meta.lastResult && !appState.lastMarketResult) appState.lastMarketResult = meta.lastResult;
+  renderMarketTopBar();
+  renderMarketHistory();
+  renderMarketSellView();
+  renderRatesTable();
+});
+
+window.poeHud.onMarketLoading((info) => {
+  renderMarketSellView(info);
+});
+
+window.poeHud.onMarketResult((res) => {
+  appState.lastMarketResult = res;
+  if (res && res.parsedItem) appState.lastParsedItem = res.parsedItem;
+  renderMarketSellView();
+  if (res && res.hasData && res.sellFair) {
+    pushFeed('MERCADO', `${res.itemName}: Venda ~${res.sellFair.primary} · Compra ${res.buyMin ? res.buyMin.primary : '--'}`, res.verdictTier === 'JACKPOT' ? 'MATCH' : 'OK');
+  }
+});
+
+window.poeHud.onHubSwitchTab((tabId) => {
+  if (tabId) switchMainTab(tabId);
+  if (tabId === 'market') switchMarketSubView('buy');
 });
 
 window.poeHud.getInitialState().then((payload) => {
@@ -573,8 +1089,24 @@ window.poeHud.getInitialState().then((payload) => {
   appState.live = payload.live;
   appState.settings = payload.settings;
   appState.equippedGear = payload.equippedGear || {};
+  appState.marketHistory = payload.marketHistory || [];
   appState.filterInfo = payload.filterInfo;
   appState.plannerInfo = payload.plannerInfo;
   appState.passiveProgress = payload.passiveProgress;
   renderAll();
+  renderMarketHistory();
 });
+
+window.poeHud.getMarketMeta().then((meta) => {
+  if (meta) {
+    appState.marketMeta = meta;
+    if (meta.history) appState.marketHistory = meta.history;
+    if (meta.lastItem) appState.lastParsedItem = meta.lastItem;
+    if (meta.lastResult) appState.lastMarketResult = meta.lastResult;
+    renderMarketTopBar();
+    renderMarketHistory();
+    renderMarketSellView();
+    renderRatesTable();
+  }
+  loadBuyPresetForSlot('boots');
+}).catch(() => {});
