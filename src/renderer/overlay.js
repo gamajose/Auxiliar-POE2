@@ -301,7 +301,7 @@ function showEvaluation(res) {
   els.evalMarketStrip.classList.remove('hidden');
   els.evalMarketTier.classList.add('hidden');
   els.evalMarketIcon.src = 'assets/icons/currency-exalted.webp';
-  els.evalMarketText.innerHTML = '<span class="m-dim">Clique em Filtrar ou Alt+D para checar preço</span>';
+  els.evalMarketText.innerHTML = '<span class="m-dim">Aperte Ctrl+D sobre o item no jogo para ver preço</span>';
 
   playChime(res.verdict);
   scheduleEvalAutoHide(9500);
@@ -331,7 +331,7 @@ function renderMarketStrip(res) {
     els.evalMarketIcon.src = 'assets/icons/currency-exalted.webp';
     els.evalMarketTier.className = 'market-tier-pill UNKNOWN';
     els.evalMarketTier.textContent = '0 ANÚNCIOS';
-    els.evalMarketText.innerHTML = '<span class="m-dim">Sem itens idênticos · Ajuste os filtros (Alt+D)</span>';
+    els.evalMarketText.innerHTML = '<span class="m-dim">Sem itens idênticos · Ajuste os filtros (Ctrl+D)</span>';
     return;
   }
 
@@ -522,14 +522,11 @@ els.passivePill.addEventListener('click', () => {
 });
 
 els.marketPill.addEventListener('click', () => {
-  setDrawerOpen(!state.drawerOpen);
+  window.poeHud.openPricePopup();
 });
 
 els.btnExpandMarket.addEventListener('click', () => {
-  if (!state.lastMarketResult && state.lastParsedItem) {
-    window.poeHud.checkMarketItem({ parsedItem: state.lastParsedItem });
-  }
-  setDrawerOpen(true);
+  window.poeHud.openPricePopup();
 });
 
 els.pdBtnClose.addEventListener('click', () => setDrawerOpen(false));

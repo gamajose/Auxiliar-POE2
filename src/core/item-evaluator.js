@@ -84,7 +84,10 @@ function parsePoeItem(rawText) {
   const parsedMods = [];
 
   // Track which sections are property/requirement/flavor vs mod sections
-  const isMetaLine = (line) => /^(?:Requirements|Requisitos|Sockets|Engastes|Corrupted|Corrompido|Unidentified|N[ãa]o Identificado|Quality|Qualidade|Stack Size|Tamanho da Pilha|Cost|Custo|Cast Time|Tempo de Conjura|Attack Speed|Velocidade de Ataque|Attacks per Second|Ataques por Segundo|Critical Hit Chance|Chance de Acerto Cr[ií]tico|Physical Damage|Dano F[ií]sico|Elemental Damage|Dano Elemental|Fire Damage|Dano de Fogo|Cold Damage|Dano de Gelo|Lightning Damage|Dano El[eé]trico|Chaos Damage|Dano de Caos|Weapon Range|Alcance da Arma|Armour|Armadura|Evasion Rating|Evas[ãa]o|Energy Shield|Escudo de Energia|Block Chance|Chance de Bloqueio|Spirit|Esp[ií]rito|Waystone Tier|Grau da Pedra|Recovers|Recupera|Consumes|Consome|Currently has|Atualmente tem|Place into|Coloque em|Right click|Clique com o bot[ãa]o direito|Shift click|Clique com Shift|Requires|Requer|Level|N[íi]vel|Str|Dex|Int|For|Des)\s*:/i.test(line);
+  const isMetaLine = (line) => /^(?:Requirements|Requisitos|Sockets|Engastes|Corrupted|Corrompido|Unidentified|N[ãa]o Identificado|Quality|Qualidade|Stack Size|Tamanho da Pilha|Cost|Custo|Cast Time|Tempo de Conjura|Attack Speed|Velocidade de Ataque|Attacks per Second|Ataques por Segundo|Critical Hit Chance|Chance de Acerto Cr[ií]tico|Physical Damage|Dano F[ií]sico|Elemental Damage|Dano Elemental|Fire Damage|Dano de Fogo|Cold Damage|Dano de Gelo|Dano de Frio|Lightning Damage|Dano El[eé]trico|Chaos Damage|Dano de Caos|Weapon Range|Alcance da Arma|Armour|Armadura|Evasion Rating|Evas[ãa]o|Energy Shield|Escudo de Energia|Block Chance|Chance de Bloqueio|Spirit|Esp[ií]rito|Waystone Tier|Grau da Pedra|N[ií]vel da Pedra|Waystone Drop Chance|Chance de Queda de Pedra|Recovers|Recupera|Consumes|Consome|Currently has|Atualmente tem|Place into|Coloque em|Right click|Clique com o bot[ãa]o direito|Shift click|Clique com Shift|Requires|Requer|Level|N[íi]vel|Str|Dex|Int|For|Des|Note|Nota)\s*:/i.test(line);
+
+  // Skip PoE 2 Ctrl+Alt+C advanced tooltip annotation headers like "{ Prefix Modifier "..." (Tier: 3) }"
+  const isAdvancedAnnotationLine = (line) => /^\{.*\}$/.test(line) || /^[\u2014—-]\s+/.test(line);
 
   const parseRangeSum = (str) => {
     let min = 0;
@@ -102,11 +105,16 @@ function parsePoeItem(rawText) {
     // Skip pure Requirements section
     if (/^(?:Requirements|Requisitos)\s*:/i.test(sec[0])) continue;
     // Skip pure flavour/help text sections (e.g. "Right click...", "Place into...", or lore after corrupted/mods)
-    if (sec.every((l) => /^(?:Right click|Clique com o bot|Place into|Coloque em|Shift click|Can be socketed|Pode ser encaixad|Click to|Use this)/i.test(l))) {
+    if (sec.every((l) => /^(?:Right click|Clique com o bot|Place into|Coloque em|Shift click|Can be socketed|Pode ser encaixad|Click to|Use this|Control\+Alt|Segure Alt)/i.test(l))) {
+      continue;
+    }
+    // Skip Unique flavour text sections at the bottom (multi-line or quoted lore with no numbers and after mods already collected)
+    if (rarity === 'Unique' && modLines.length > 0 && sec.every((l) => !/\d/.test(l) && !/^(?:Corrupted|Corrompido|Unidentified|N[ãa]o Identificado)$/i.test(l) && !/\((?:implicit|impl[ií]cito|rune|runa|enchant|encantamento)\)/i.test(l))) {
       continue;
     }
 
     for (const line of sec) {
+      if (isAdvancedAnnotationLine(line)) continue;
       if (/^(?:Corrupted|Corrompido)$/i.test(line)) {
         corrupted = true;
         continue;
@@ -141,7 +149,7 @@ function parsePoeItem(rawText) {
         sockets = sCount || null;
         continue;
       }
-      const wsMatch = line.match(/^(?:Waystone Tier|Grau da Pedra de Caminho)\s*:\s*(\d+)/i);
+      const wsMatch = line.match(/^(?:Waystone Tier|Grau da Pedra(?:\s+de\s+Caminho|\s*-?\s*guia)?|N[íi]vel da Pedra(?:\s*-?\s*guia)?)\s*:\s*(\d+)/i);
       if (wsMatch) {
         waystoneTier = parseInt(wsMatch[1], 10);
         continue;
@@ -197,11 +205,13 @@ function parsePoeItem(rawText) {
 
       if (isMetaLine(line)) continue;
 
-      modLines.push(line);
+      // Strip Ctrl+Alt+C inline roll range annotations like "(20-35)" when checking mod lines
+      const strippedLine = line.replace(/\(\d+(?:[.,]\d+)?\s*-\s*\d+(?:[.,]\d+)?\)/g, '').replace(/\s{2,}/g, ' ').trim();
+      modLines.push(strippedLine);
 
       // Parse mod kind & numeric values for Trade API matching
       let kind = 'explicit';
-      let cleanText = line;
+      let cleanText = strippedLine;
       if (/\((?:implicit|impl[ií]cito)\)\s*$/i.test(cleanText)) {
         kind = 'implicit';
         cleanText = cleanText.replace(/\s*\((?:implicit|impl[ií]cito)\)\s*$/i, '').trim();
@@ -237,6 +247,12 @@ function parsePoeItem(rawText) {
         avgValue
       });
     }
+  }
+
+  // Extract Waystone tier from baseType/name if not in a separate line, e.g. "Pedra-guia (Nível 15)" or "Waystone (Tier 15)"
+  if (!waystoneTier && itemClass === 'Waystones') {
+    const tierInName = `${name} ${baseType}`.match(/\((?:Tier|Grau|N[íi]vel)\s*(\d+)\)/i);
+    if (tierInName) waystoneTier = parseInt(tierInName[1], 10);
   }
 
   let pdps = null;

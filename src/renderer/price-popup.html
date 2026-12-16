@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>POE2 Price Check</title>
+  <link rel="stylesheet" href="price-popup.css" />
+</head>
+<body>
+  <div id="popupRoot" class="popup rarity-Rare">
+    <!-- Top Draggable Overwolf-style Item Header -->
+    <div class="pp-header">
+      <div class="pp-header-left">
+        <div class="pp-art-box">
+          <img id="ppItemIcon" src="assets/icons/currency-divine.webp" alt="" />
+        </div>
+        <div class="pp-title-col">
+          <div class="pp-title-row">
+            <span id="ppItemName" class="pp-item-name">Price Check · Mercado PoE 2</span>
+            <span id="ppBuildBadge" class="pp-build-badge hidden">--</span>
+          </div>
+          <div id="ppItemMeta" class="pp-item-meta">Passe o mouse em um item no PoE 2 e aperte Ctrl+D</div>
+        </div>
+      </div>
+
+      <div class="pp-header-actions">
+        <button id="ppBtnPin" class="pp-ico-btn" title="Fixar janela aberta (não fecha ao clicar no jogo)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+        </button>
+        <button id="ppBtnTrade" class="pp-btn pp-btn-gold" title="Abrir busca pronta no Trade Oficial do PoE 2">Trade ↗</button>
+        <button id="ppBtnClose" class="pp-ico-btn" title="Fechar (ESC)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Notice / Tip Banner (e.g. ground item / no item under cursor) -->
+    <div id="ppNotice" class="pp-notice hidden"></div>
+
+    <!-- League & Status Context Strip -->
+    <div class="pp-meta-bar">
+      <div class="pp-meta-left">
+        <span id="ppLeaguePill" class="pp-pill pp-pill-gold">--</span>
+        <span id="ppDivRate" class="pp-pill pp-pill-dim">
+          <img src="assets/icons/currency-divine.webp" alt="" />
+          <span id="ppDivRateVal">--</span>
+        </span>
+        <span id="ppVerdictPill" class="pp-verdict hidden">--</span>
+      </div>
+      <div class="pp-meta-right">
+        <select id="ppStatusSelect" class="pp-select" title="Filtrar disponibilidade no Trade 2">
+          <option value="available">Instantâneo / Online</option>
+          <option value="securable">Só Compra Instantânea</option>
+          <option value="online">Online</option>
+          <option value="any">Todos (incl. Offline)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Loading Progress Bar -->
+    <div id="ppLoadingBar" class="pp-loading-bar hidden">
+      <div class="pp-loading-fill"></div>
+    </div>
+
+    <!-- 3-Column Sell vs Buy Summary Cards -->
+    <div class="pp-summary">
+      <div class="pp-price-card">
+        <span class="pp-k">VENDA RÁPIDA</span>
+        <div class="pp-v-row">
+          <img id="ppSellFastIco" src="assets/icons/currency-exalted.webp" alt="" />
+          <strong id="ppSellFast" class="pp-v">--</strong>
+        </div>
+        <span id="ppSellFastSub" class="pp-s">--</span>
+      </div>
+
+      <div class="pp-price-card card-fair">
+        <span class="pp-k">PREÇO JUSTO (VENDA)</span>
+        <div class="pp-v-row">
+          <img id="ppSellFairIco" src="assets/icons/currency-divine.webp" alt="" />
+          <strong id="ppSellFair" class="pp-v gold">--</strong>
+        </div>
+        <span id="ppSellFairSub" class="pp-s">--</span>
+      </div>
+
+      <div class="pp-price-card card-buy">
+        <span class="pp-k">COMPRA MÍNIMA</span>
+        <div class="pp-v-row">
+          <img id="ppBuyMinIco" src="assets/icons/currency-exalted.webp" alt="" />
+          <strong id="ppBuyMin" class="pp-v cyan">--</strong>
+        </div>
+        <span id="ppBuyMinSub" class="pp-s">--</span>
+      </div>
+    </div>
+
+    <!-- Interactive Mod & Equipment Filters -->
+    <div id="ppFiltersSection" class="pp-section hidden">
+      <div class="pp-sec-head">
+        <span>FILTROS DE ATRIBUTOS (ESTILO OVERWOLF)</span>
+        <div class="pp-sec-actions">
+          <button id="ppBtnTopMods" class="pp-mini-btn" title="Marcar os melhores atributos automaticamente">Top</button>
+          <button id="ppBtnClearMods" class="pp-mini-btn" title="Desmarcar todos os atributos">Limpar</button>
+          <button id="ppBtnResearch" class="pp-btn pp-btn-em">Rebuscar</button>
+        </div>
+      </div>
+      <div id="ppEqFilters" class="pp-eq-row"></div>
+      <div id="ppModList" class="pp-mod-list"></div>
+    </div>
+
+    <!-- Live Market Listings -->
+    <div class="pp-section pp-listings-sec">
+      <div class="pp-sec-head">
+        <span id="ppListingsTitle">ANÚNCIOS AO VIVO NO MERCADO</span>
+        <span id="ppConfidenceTag" class="pp-conf-tag">--</span>
+      </div>
+      <div id="ppListings" class="pp-listings">
+        <div class="pp-empty">
+          Passe o mouse em qualquer item no inventário, baú ou chat do Path of Exile 2 e aperte <span class="kbd">Ctrl+D</span>.
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer Bar -->
+    <div class="pp-footer">
+      <span class="pp-foot-hint"><span class="kbd">Ctrl+D</span> avaliar · <span class="kbd">ESC</span> fechar</span>
+      <button id="ppBtnBuySim" class="pp-mini-btn">Simular Compra (Hub)</button>
+    </div>
+  </div>
+
+  <script src="poe-icons.js"></script>
+  <script src="price-popup.js"></script>
+</body>
+</html>

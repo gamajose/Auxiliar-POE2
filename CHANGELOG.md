@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0] - 2026-12-16
+
+### Added
+- **Popup Flutuante de Price Check estilo Overwolf dentro do jogo (`Ctrl+D` / `Alt+D`)**: nova janela dedicada (`price-popup.html`) que abre instantaneamente ao lado do cursor no mesmo monitor do Path of Exile 2 (independente de onde a barra do HUD esteja posicionada), com borda colorida por raridade, nota da build + selo, cards de **Venda Rápida / Preço Justo / Compra Mínima**, filtros interativos de atributos (checkbox, mínimo, pDPS, Espírito, Evasão, ES, iLv, Grau Waystone), lista de anúncios ao vivo com `INSTANT`, botão **Fixar (Pin)** e fechamento rápido com **`ESC`** ou clique fora devolvendo o foco ao jogo.
+- **Captura automática com `Ctrl+D` direto no PoE 2** (`src/main/win-input-helper.js` + `.ps1`): atalho `Ctrl+D` ativado automaticamente apenas quando o Path of Exile 2 (ou o overlay) está em foco (sem roubar `Ctrl+D` de navegadores ou editores). Ao passar o mouse sobre um item no inventário, baú, equipamento ou chat e apertar `Ctrl+D`, o app envia `Ctrl+C` ao jogo, captura o item e exibe o popup de preço na hora — inclusive ao passar direto de um item para outro sem fechar o popup anterior.
+
+### Fixed
+- **Resistências em PT-BR no avaliador e no mercado** (`ptbr-dict.js` e `market-price.js`): adicionados os padrões reais do cliente PT-BR do PoE 2 (`à resistência a dano de fogo/frio/elétrico/caos` e `a todas as resistências elementais`).
+- **Waystones (`Pedras-guia`) e filtro de Grau (`map_filters.map_tier`)**: reconhecimento oficial das classes PT-BR (`Pedras-guia`, `Patuás`, `Núcleos D'alma`, `Aprimoramentos`, `Ídolos`, `Machados`) e envio do grau exato na consulta do Trade 2.
+- **Itens Não Identificados (`Unidentified` / `Não Identificado`) e `Ctrl+Alt+C`**: suporte correto a Uniques/Raros não identificados no Trade 2 e limpeza automática de anotações avançadas `{ Prefix Modifier ... }` / `(20-35)`.
+- **Tradução de moedas PT-BR no `poe.ninja`** (`Orbe Real`, `Orbe da Anulação`, `Orbe da Ampliação`, `Orbe do Joalheiro Menor/Maior/Perfeito`, `Orbe Talhador`, etc.) e fallback automático para host EN quando o Trade 2 rejeita um nome localizado.
+- **Proteção multi-monitor no Overlay HUD**: valida se `overlayBounds` salvo ainda está visível nos monitores atuais ao iniciar.
+
 ## [0.4.1] - 2026-12-15
 
 ### Added

@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { normalizeText } = require('./ptbr-dict');
 
-const USER_AGENT = 'OAuth poe2-build-hud/0.4.0 (contact: local-desktop-companion)';
+const USER_AGENT = 'OAuth poe2-build-hud/0.5.0 (contact: local-desktop-companion)';
 
 const TTL_LEAGUES_MS = 30 * 60 * 1000;      // 30 min
 const TTL_ECONOMY_MS = 10 * 60 * 1000;      // 10 min
@@ -43,6 +43,8 @@ const ITEM_CLASS_TO_TRADE_CATEGORY = {
   'Two Hand Maces': 'weapon.twomace',
   'One Hand Swords': 'weapon.onesword',
   'Two Hand Swords': 'weapon.twosword',
+  'One Hand Axes': 'weapon.oneaxe',
+  'Two Hand Axes': 'weapon.twoaxe',
   'Flails': 'weapon.flail',
   'Claws': 'weapon.claw',
   'Talismans': 'weapon.talisman',
@@ -63,10 +65,14 @@ const ITEM_CLASS_TO_TRADE_CATEGORY = {
   'Jewels': 'jewel',
   'Waystones': 'map.waystone',
   'Tablets': 'map.tablet',
+  'Breachstones': 'map.breachstone',
   'Relics': 'sanctum.relic',
   'Skill Gems': 'gem.activegem',
   'Support Gems': 'gem.supportgem',
-  'Spirit Gems': 'gem.metagem'
+  'Spirit Gems': 'gem.metagem',
+  'Uncut Skill Gems': 'gem.activegem',
+  'Uncut Support Gems': 'gem.supportgem',
+  'Uncut Spirit Gems': 'gem.metagem'
 };
 
 const SLOT_TO_BUY_CATEGORY = {
@@ -120,35 +126,57 @@ const CURATED_CURRENCY_ALIASES = {
   'orbe divino': 'divine',
   'exalted orb': 'exalted',
   'orbe exaltado': 'exalted',
+  'greater exalted orb': 'greater-exalted-orb',
+  'orbe exaltado maior': 'greater-exalted-orb',
+  'perfect exalted orb': 'perfect-exalted-orb',
+  'orbe exaltado perfeito': 'perfect-exalted-orb',
   'chaos orb': 'chaos',
   'orbe do caos': 'chaos',
+  'greater chaos orb': 'greater-chaos-orb',
+  'orbe do caos maior': 'greater-chaos-orb',
+  'perfect chaos orb': 'perfect-chaos-orb',
+  'orbe do caos perfeito': 'perfect-chaos-orb',
   'orb of alchemy': 'alch',
   'orbe de alquimia': 'alch',
   'regal orb': 'regal',
   'orbe regio': 'regal',
+  'orbe real': 'regal',
+  'greater regal orb': 'greater-regal-orb',
+  'orbe real maior': 'greater-regal-orb',
+  'perfect regal orb': 'perfect-regal-orb',
+  'orbe real perfeito': 'perfect-regal-orb',
   'vaal orb': 'vaal',
   'orbe vaal': 'vaal',
   'orb of annulment': 'annul',
   'orbe de anulacao': 'annul',
+  'orbe da anulacao': 'annul',
   'orb of chance': 'chance',
   'orbe de chance': 'chance',
+  'orbe da chance': 'chance',
   'mirror of kalandra': 'mirror',
   'espelho de kalandra': 'mirror',
   'orb of transmutation': 'transmute',
   'orbe de transmutacao': 'transmute',
+  'orbe da transmutacao': 'transmute',
   'orb of augmentation': 'aug',
   'orbe de aumento': 'aug',
-  'artificers orb': 'artificers-orb',
-  'orbe do artifice': 'artificers-orb',
+  'orbe da ampliacao': 'aug',
+  'fracturing orb': 'fracturing-orb',
+  'orbe talhador': 'fracturing-orb',
+  'artificers orb': 'artificers',
+  'orbe do artifice': 'artificers',
   'lesser jewellers orb': 'lesser-jewellers-orb',
+  'orbe do joalheiro menor': 'lesser-jewellers-orb',
   'greater jewellers orb': 'greater-jewellers-orb',
+  'orbe do joalheiro maior': 'greater-jewellers-orb',
   'perfect jewellers orb': 'perfect-jewellers-orb',
-  'gemcutters prism': 'gemcutters-prism',
-  'prisma do lapidador': 'gemcutters-prism',
-  'glassblowers bauble': 'glassblowers-bauble',
-  'armourers scrap': 'armourers-scrap',
-  'blacksmiths whetstone': 'blacksmiths-whetstone',
-  'arcanists etcher': 'arcanists-etcher'
+  'orbe do joalheiro perfeito': 'perfect-jewellers-orb',
+  'gemcutters prism': 'gcp',
+  'prisma do lapidador': 'gcp',
+  'glassblowers bauble': 'bauble',
+  'armourers scrap': 'scrap',
+  'blacksmiths whetstone': 'whetstone',
+  'arcanists etcher': 'etcher'
 };
 
 // High-value mod keywords to prioritize auto-selection when price-checking Rares
@@ -160,7 +188,7 @@ const HIGH_VALUE_MOD_PATTERNS = [
   /attack speed|velocidade de ataque/i,
   /physical damage|dano f[ií]sico/i,
   /chaos resistance|resist[eê]ncia.*caos/i,
-  /all elemental resistance|resist[eê]ncia.*(?:fogo|gelo|frio|raio|el[eé]trico|todos)/i,
+  /all elemental resistance|todas as resist[eê]ncias elementais|resist[eê]ncia.*(?:fogo|gelo|frio|raio|el[eé]trico|todos)/i,
   /critical|cr[ií]tico/i,
   /poison|veneno/i,
   /energy shield|escudo de energia/i,
@@ -899,15 +927,22 @@ class MarketPriceEngine {
   lookupNinjaPrice(itemName, economy) {
     if (!itemName || !economy || !economy.itemsByName) return null;
     const norm = normalizeText(itemName);
+    const normPlain = norm.replace(/['’-]/g, '').replace(/\s+/g, ' ').trim();
     if (economy.itemsByName[norm]) return economy.itemsByName[norm];
+    if (economy.itemsByName[normPlain]) return economy.itemsByName[normPlain];
 
-    const aliasId = CURATED_CURRENCY_ALIASES[norm];
+    const aliasId = CURATED_CURRENCY_ALIASES[norm] || CURATED_CURRENCY_ALIASES[normPlain];
     if (aliasId && economy.itemsByName[aliasId]) return economy.itemsByName[aliasId];
 
     const brToEn = this.state.itemBrToEn || {};
-    const enName = brToEn[norm];
-    if (enName && economy.itemsByName[normalizeText(enName)]) {
-      return economy.itemsByName[normalizeText(enName)];
+    const enName = brToEn[norm] || brToEn[normPlain];
+    if (enName) {
+      const enNorm = normalizeText(enName);
+      const enPlain = enNorm.replace(/['’-]/g, '').replace(/\s+/g, ' ').trim();
+      if (economy.itemsByName[enNorm]) return economy.itemsByName[enNorm];
+      if (economy.itemsByName[enPlain]) return economy.itemsByName[enPlain];
+      const enAlias = CURATED_CURRENCY_ALIASES[enNorm] || CURATED_CURRENCY_ALIASES[enPlain];
+      if (enAlias && economy.itemsByName[enAlias]) return economy.itemsByName[enAlias];
     }
 
     return null;
@@ -1018,23 +1053,25 @@ class MarketPriceEngine {
       modFilters = buildModFiltersForItem(parsedItem, statIndex);
     }
 
-    // Equipment filter toggles (pDPS, Evasion, Energy Shield, Spirit, iLvl)
+    // Equipment filter toggles (pDPS, Evasion, Energy Shield, Spirit, iLvl, Waystone Tier)
     const eqStats = parsedItem.equipmentStats || {};
     const eqConfig = options.equipmentFilters || {
-      usePdps: Boolean(parsedItem.rarity !== 'Unique' && parsedItem.bucket === 'weapon' && eqStats.pdps >= 80),
+      usePdps: Boolean(!parsedItem.unidentified && parsedItem.rarity !== 'Unique' && parsedItem.bucket === 'weapon' && eqStats.pdps >= 80),
       minPdps: eqStats.pdps ? Math.floor(eqStats.pdps * 0.85) : null,
       useEv: false,
       minEv: eqStats.ev ? Math.floor(eqStats.ev * 0.8) : null,
       useEs: false,
       minEs: eqStats.es ? Math.floor(eqStats.es * 0.8) : null,
-      useSpirit: Boolean(parsedItem.rarity !== 'Unique' && eqStats.spirit >= 30),
+      useSpirit: Boolean(!parsedItem.unidentified && parsedItem.rarity !== 'Unique' && eqStats.spirit >= 30),
       minSpirit: eqStats.spirit ? Math.floor(eqStats.spirit * 0.85) : null,
-      useIlvl: false,
+      useIlvl: Boolean(parsedItem.rarity === 'Normal' && parsedItem.itemLevel >= 78),
       minIlvl: parsedItem.itemLevel || null,
-      corrupted: parsedItem.corrupted ? 'any' : 'any'
+      useWaystoneTier: Boolean(parsedItem.waystoneTier),
+      waystoneTier: parsedItem.waystoneTier || null,
+      corrupted: parsedItem.corrupted ? 'true' : 'any'
     };
 
-    const buildQuery = (activeModFilters, activeEq) => {
+    const buildQuery = (activeModFilters, activeEq, overrides = {}) => {
       const query = {
         status: { option: status },
         filters: {},
@@ -1044,29 +1081,45 @@ class MarketPriceEngine {
       const typeFilters = {};
       const miscFilters = {};
       const equipFilters = {};
+      const mapFilters = {};
+
+      const itemName = overrides.name || parsedItem.name;
+      const itemBase = overrides.baseType || parsedItem.baseType;
 
       if (parsedItem.rarity === 'Unique') {
-        query.name = parsedItem.name;
-        if (parsedItem.baseType && parsedItem.baseType !== parsedItem.name) {
-          query.type = parsedItem.baseType;
+        if (parsedItem.unidentified) {
+          if (itemBase) query.type = itemBase;
+          typeFilters.rarity = { option: 'unique' };
+          miscFilters.identified = { option: 'false' };
+        } else {
+          query.name = itemName;
+          if (itemBase && itemBase !== itemName) {
+            query.type = itemBase;
+          }
         }
       } else if (parsedItem.bucket === 'gem') {
-        query.type = parsedItem.name;
-        if (parsedItem.gemLevel && parsedItem.gemLevel >= 14) {
+        const isUncut = /uncut|bruta/i.test(parsedItem.itemClass || '') || /uncut|bruta/i.test(itemName || '');
+        if (!isUncut) {
+          query.type = itemName;
+        } else if (itemBase) {
+          query.type = itemBase.replace(/\s*\((?:Level|N[íi]vel)\s*\d+\)\s*$/i, '').trim();
+        }
+        if (parsedItem.gemLevel && (isUncut || parsedItem.gemLevel >= 14)) {
           miscFilters.gem_level = { min: parsedItem.gemLevel };
         }
       } else if (parsedItem.bucket === 'currency') {
-        query.type = parsedItem.name;
+        query.type = itemName;
       } else {
         const cat = ITEM_CLASS_TO_TRADE_CATEGORY[parsedItem.itemClass];
         if (cat) {
           typeFilters.category = { option: cat };
-        } else if (parsedItem.baseType) {
-          query.type = parsedItem.baseType;
+        } else if (itemBase) {
+          query.type = itemBase;
         }
 
         if (parsedItem.rarity === 'Normal') {
-          if (parsedItem.baseType) query.type = parsedItem.baseType;
+          if (itemBase && !cat) query.type = itemBase;
+          else if (itemBase && parsedItem.bucket !== 'map') query.type = itemBase;
           typeFilters.rarity = { option: 'normal' };
           if (parsedItem.itemLevel && parsedItem.itemLevel >= 78) {
             typeFilters.ilvl = { min: parsedItem.itemLevel };
@@ -1074,8 +1127,15 @@ class MarketPriceEngine {
         } else {
           typeFilters.rarity = { option: 'nonunique' };
         }
+
+        if (parsedItem.unidentified) {
+          miscFilters.identified = { option: 'false' };
+        }
       }
 
+      if (activeEq.useWaystoneTier && Number(activeEq.waystoneTier) > 0) {
+        mapFilters.map_tier = { min: Number(activeEq.waystoneTier), max: Number(activeEq.waystoneTier) };
+      }
       if (activeEq.useIlvl && Number(activeEq.minIlvl) > 0) {
         typeFilters.ilvl = { min: Number(activeEq.minIlvl) };
       }
@@ -1097,14 +1157,17 @@ class MarketPriceEngine {
 
       if (Object.keys(typeFilters).length) query.filters.type_filters = { filters: typeFilters };
       if (Object.keys(equipFilters).length) query.filters.equipment_filters = { filters: equipFilters };
+      if (Object.keys(mapFilters).length) query.filters.map_filters = { filters: mapFilters };
       if (Object.keys(miscFilters).length) query.filters.misc_filters = { filters: miscFilters };
 
-      for (const mf of activeModFilters) {
-        if (!mf.enabled || !mf.id) continue;
-        const val = {};
-        if (mf.min !== null && mf.min !== '' && Number.isFinite(Number(mf.min))) val.min = Number(mf.min);
-        if (mf.max !== null && mf.max !== '' && Number.isFinite(Number(mf.max))) val.max = Number(mf.max);
-        query.stats[0].filters.push(Object.keys(val).length ? { id: mf.id, value: val } : { id: mf.id });
+      if (!parsedItem.unidentified) {
+        for (const mf of activeModFilters) {
+          if (!mf.enabled || !mf.id) continue;
+          const val = {};
+          if (mf.min !== null && mf.min !== '' && Number.isFinite(Number(mf.min))) val.min = Number(mf.min);
+          if (mf.max !== null && mf.max !== '' && Number.isFinite(Number(mf.max))) val.max = Number(mf.max);
+          query.stats[0].filters.push(Object.keys(val).length ? { id: mf.id, value: val } : { id: mf.id });
+        }
       }
 
       return query;
@@ -1112,7 +1175,41 @@ class MarketPriceEngine {
 
     try {
       let queryObj = buildQuery(modFilters, eqConfig);
-      let res = await this._executeTradeSearch(host, league, queryObj, 12);
+      let activeHost = host;
+      let res;
+      try {
+        res = await this._executeTradeSearch(activeHost, league, queryObj, 12);
+      } catch (firstErr) {
+        // Fallback: if Trade2 rejected the localized item/base name on br host, retry with category or English host
+        if (/Unknown item/i.test(firstErr.message || '')) {
+          if (parsedItem.isPortuguese) {
+            const brToEn = await this.ensureItemTranslationMap();
+            const enName = brToEn[normalizeText(parsedItem.name)];
+            const enBase = brToEn[normalizeText(parsedItem.baseType)];
+            if (enName || enBase) {
+              activeHost = 'www.pathofexile.com';
+              queryObj = buildQuery(modFilters, eqConfig, { name: enName || parsedItem.name, baseType: enBase || parsedItem.baseType });
+              res = await this._executeTradeSearch(activeHost, league, queryObj, 12);
+            }
+          }
+          if (!res) {
+            // Try querying by category only (dropping unknown base/type name) if non-unique
+            const cat = ITEM_CLASS_TO_TRADE_CATEGORY[parsedItem.itemClass];
+            if (cat && parsedItem.rarity !== 'Unique') {
+              const fallbackQuery = buildQuery(modFilters, eqConfig);
+              delete fallbackQuery.type;
+              delete fallbackQuery.name;
+              fallbackQuery.filters.type_filters = fallbackQuery.filters.type_filters || { filters: {} };
+              fallbackQuery.filters.type_filters.filters.category = { option: cat };
+              res = await this._executeTradeSearch(activeHost, league, fallbackQuery, 12);
+            } else {
+              throw firstErr;
+            }
+          }
+        } else {
+          throw firstErr;
+        }
+      }
       let relaxed = false;
 
       // Auto-relax once if initial auto-search (not manual custom search) returned 0 listings on a Rare item
@@ -1127,7 +1224,7 @@ class MarketPriceEngine {
             else if (Number.isFinite(Number(m.min)) && Number(m.min) > 2) m.min = Math.floor(Number(m.min) * 0.85);
           });
           const relaxedEq = { ...eqConfig, minPdps: eqConfig.minPdps ? Math.floor(eqConfig.minPdps * 0.85) : null };
-          const retry = await this._executeTradeSearch(host, league, buildQuery(relaxedFilters, relaxedEq), 12);
+          const retry = await this._executeTradeSearch(activeHost, league, buildQuery(relaxedFilters, relaxedEq), 12);
           if (retry.total > 0) {
             res = retry;
             modFilters = relaxedFilters;
