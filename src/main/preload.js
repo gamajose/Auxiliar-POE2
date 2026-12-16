@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('poeHud', {
   toggleOverlay: () => ipcRenderer.send('window:toggleOverlay'),
   toggleLock: () => ipcRenderer.send('window:toggleLock'),
   setOverlayExpanded: (expanded) => ipcRenderer.send('overlay:setExpanded', Boolean(expanded)),
+  openPricePopup: () => ipcRenderer.send('pricePopup:open'),
+  closePricePopup: () => ipcRenderer.send('pricePopup:close'),
+  setPricePopupPinned: (pinned) => ipcRenderer.send('pricePopup:setPinned', Boolean(pinned)),
 
   // Market Price Check & Buy/Sell Estimator
   getMarketMeta: () => ipcRenderer.invoke('market:getMeta'),
@@ -39,5 +42,6 @@ contextBridge.exposeInMainWorld('poeHud', {
   onMarketLoading: (cb) => ipcRenderer.on('market:loading', (_e, info) => cb(info)),
   onMarketResult: (cb) => ipcRenderer.on('market:result', (_e, res) => cb(res)),
   onTogglePriceDrawer: (cb) => ipcRenderer.on('overlay:togglePriceDrawer', (_e, payload) => cb(payload)),
+  onPricePopupState: (cb) => ipcRenderer.on('pricePopup:state', (_e, payload) => cb(payload)),
   onHubSwitchTab: (cb) => ipcRenderer.on('hub:switchTab', (_e, tabId) => cb(tabId))
 });

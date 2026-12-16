@@ -1,9 +1,9 @@
 # Auxiliar POE2 — Build Companion HUD & Price Checker
 
-![Version](https://img.shields.io/badge/versão-0.4.1-10b981?style=for-the-badge)
+![Version](https://img.shields.io/badge/versão-0.5.0-10b981?style=for-the-badge)
 ![Game](https://img.shields.io/badge/Path%20of%20Exile%202-PT--BR%20%26%20EN-e2b15b?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows-Electron%2035-38bdf8?style=for-the-badge)
-![Tests](https://img.shields.io/badge/testes-11%2F11%20passando-10b981?style=for-the-badge)
+![Tests](https://img.shields.io/badge/testes-12%2F12%20passando-10b981?style=for-the-badge)
 
 Overlay transparente e ultraleve para **Path of Exile 2** que reúne em um único app local — **sem Overwolf e sem anúncios** — tudo que você precisa durante o leveling e o endgame:
 
@@ -18,9 +18,9 @@ Overlay transparente e ultraleve para **Path of Exile 2** que reúne em um únic
 
 ## 📸 Visão Geral da Interface
 
-### Overlay HUD + Price Checker ao Vivo (`Ctrl+C` e `Alt+D`)
+### Overlay HUD + Price Checker estilo Overwolf (`Ctrl+D` e `Ctrl+C`)
 
-Ao passar o mouse sobre qualquer item no Path of Exile 2 e apertar **`Ctrl+C`**, o overlay avalia na hora se o item serve para sua build **e** consulta o preço real no mercado (Venda Rápida, Preço Justo e Compra Mínima). Apertando **`Alt+D`** (ou clicando em **Filtrar**), o painel interativo se expande para ajustar modificadores e ver os anúncios ao vivo:
+Ao passar o mouse sobre qualquer item no inventário, baú, equipamento ou chat do Path of Exile 2 e apertar **`Ctrl+D`** (ou **`Alt+D`**), um **popup flutuante estilo Overwolf** abre imediatamente ao lado do cursor dentro do próprio jogo — exibindo a nota da build, **Venda Rápida**, **Preço Justo**, **Compra Mínima**, filtros interativos de atributos e anúncios ao vivo do Trade 2 / `poe.ninja`:
 
 <p align="center">
   <img src="docs/images/overlay-price-check.png" alt="Overlay HUD com Price Check interativo estilo Overwolf" width="540" />
@@ -79,9 +79,10 @@ Gera e sincroniza o arquivo oficial `POE2_BuildHud.build` direto em `Documents\M
 
 | Atalho | Ação |
 | :---: | :--- |
-| **`Ctrl + C`** | Com o mouse sobre qualquer item, arma, gema ou moeda no PoE 2: avalia contra a build **e** consulta o preço de venda/compra no mercado. |
-| **`Alt + D`** | Abre/fecha o painel interativo de **Price Check** no overlay (filtros de modificadores e anúncios ao vivo). |
-| **`ESC`** | Fecha o painel expandido de Price Check e devolve o foco ao jogo. |
+| **`Ctrl + D`** | *(Dentro do PoE 2)* Passando o mouse sobre qualquer item no inventário, baú, equipamento ou chat: captura o item automaticamente e abre o **popup flutuante de Price Check estilo Overwolf** ao lado do cursor. *(Só ativo quando o PoE 2 está em foco — não interfere em outros apps.)* |
+| **`Alt + D`** | Atalho global alternativo para abrir o **popup de Price Check** (funciona dentro ou fora do jogo). |
+| **`Ctrl + C`** | Avalia o item contra a build (atualiza *Meu Set*) e mostra o resumo compacto com preço estimado no HUD. |
+| **`ESC`** | Fecha o popup de Price Check e devolve o foco diretamente ao Path of Exile 2. |
 | **`Alt + H`** | Mostra ou oculta o Overlay HUD. |
 | **`Alt + L`** | Trava ou destrava o modo *click-through* (cliques passam direto para o jogo). |
 
@@ -177,4 +178,4 @@ Auxiliar-POE2/
 
 ## 📄 Histórico de Versões
 
-Consulte o [CHANGELOG.md](CHANGELOG.md) para detalhes de todas as versões (`v0.1.0` → `v0.4.1`).
+Consulte o [CHANGELOG.md](CHANGELOG.md) para detalhes de todas as versões (`v0.1.0` → `v0.5.0`).

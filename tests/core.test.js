@@ -395,3 +395,81 @@ test('MarketPriceEngine checks currency & rare items and runs Buy Simulator with
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
+
+test('PT-BR real resistances, Pedra-guia waystone tier, Ctrl+Alt+C annotations and Unidentified Uniques work properly', async () => {
+  // 1. Real PoE 2 PT-BR resistance phrasing + Ctrl+Alt+C annotations
+  const advBoots = [
+    'Classe do Item: Botas',
+    'Raridade: Raro',
+    'Passos Sombrios',
+    'Botas de Couro',
+    '--------',
+    'Nível do Item: 75',
+    '--------',
+    '{ Prefix Modifier "Veloz" (Tier: 2) }',
+    'Velocidade de movimento aumentada em 25%(20-25)',
+    '{ Suffix Modifier "do Dragão" (Tier: 3) }',
+    '+34% à resistência a dano de fogo(30-35)',
+    '+22% à resistência a dano de caos(20-25)'
+  ].join('\n');
+
+  const evalAdv = evaluateClipboardItem(advBoots, DEFAULT_BUILD, 75);
+  assert.ok(evalAdv.matchedTags.includes('+Mov'));
+  assert.ok(evalAdv.matchedTags.includes('+Res Ele'));
+  assert.ok(evalAdv.matchedTags.includes('+Res Caos'));
+  assert.equal(evalAdv.item.parsedMods.length, 3);
+  assert.equal(evalAdv.item.parsedMods[0].avgValue, 25);
+
+  // 2. Waystone (Pedra-guia) tier parsing + map_filters.map_tier query
+  const capturedQueries = [];
+  const mockFetch = async (url, opts) => {
+    const jsonResp = (obj) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => obj });
+    if (url.includes('/data/leagues')) return jsonResp({ result: [{ id: 'TestLeague', realm: 'poe2' }] });
+    if (url.includes('poe.ninja')) {
+      return jsonResp({
+        core: { primary: 'divine', rates: { exalted: 200, chaos: 30 }, items: [] },
+        items: [{ id: 'regal', name: 'Regal Orb' }],
+        lines: [{ id: 'regal', primaryValue: 0.005, volumePrimaryValue: 1000 }]
+      });
+    }
+    if (url.includes('/data/stats') || url.includes('/data/items')) return jsonResp({ result: [] });
+    if (url.includes('/api/trade2/search/')) {
+      capturedQueries.push(JSON.parse(opts.body).query);
+      return jsonResp({ id: 'q1', total: 5, result: ['a'] });
+    }
+    if (url.includes('/api/trade2/fetch/')) {
+      return jsonResp({ result: [{ listing: { price: { amount: 5, currency: 'exalted' }, indexed: new Date().toISOString() }, item: { typeLine: 'Waystone (Tier 15)', ilvl: 82 } }] });
+    }
+    return jsonResp({});
+  };
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poe2-v05-test-'));
+  const engine = new MarketPriceEngine({ cacheDir: tmpDir, fetchImpl: mockFetch });
+
+  const wsItem = parsePoeItem('Classe do Item: Pedras-guia\nRaridade: Raro\nTrilha Ruim\nPedra-guia (Nível 15)\n--------\nNível do Item: 82');
+  assert.equal(wsItem.itemClass, 'Waystones');
+  assert.equal(wsItem.waystoneTier, 15);
+  await engine.checkItemPrice(wsItem, { manual: true });
+  assert.deepEqual(capturedQueries[0].filters.map_filters.filters.map_tier, { min: 15, max: 15 });
+
+  // 3. Unidentified Unique sends query.type + rarity: unique + identified: false (not query.name)
+  const unidUniq = parsePoeItem('Classe do Item: Luvas\nRaridade: Único\nBraçadeiras Espinhosas\n--------\nNível do Item: 68\n--------\nNão Identificado');
+  assert.equal(unidUniq.unidentified, true);
+  await engine.checkItemPrice(unidUniq, { manual: true });
+  assert.equal(capturedQueries[1].name, undefined);
+  assert.equal(capturedQueries[1].type, 'Braçadeiras Espinhosas');
+  assert.equal(capturedQueries[1].filters.type_filters.filters.rarity.option, 'unique');
+  assert.equal(capturedQueries[1].filters.misc_filters.filters.identified.option, 'false');
+
+  // 4. PT-BR Orbe Real resolves via poe.ninja alias
+  const regal = parsePoeItem('Classe do Item: Moeda Empilhável\nRaridade: Moeda\nOrbe Real\n--------\nTamanho da Pilha: 10/20');
+  const regalRes = await engine.checkItemPrice(regal, { manual: true });
+  assert.equal(regalRes.source, 'poe.ninja');
+  assert.equal(regalRes.sellFair.exalted, 10);
+
+  // 5. PT-BR Patuás class normalizes to Charms
+  const charm = parsePoeItem('Classe do Item: Patuás\nRaridade: Mágico\nPatuá de Topázio\n--------\nNível do Item: 30');
+  assert.equal(charm.itemClass, 'Charms');
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});

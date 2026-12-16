@@ -35,22 +35,35 @@ const {
   computePassiveProgress
 } = require('../core/build-planner');
 const { parseImportedPayload, MOBALYTICS_CAPTURE_SCRIPT } = require('../core/mobalytics-importer');
+const { WinInputHelper } = require('./win-input-helper');
 
 let store;
 let watcher;
 let marketEngine;
+let winHelper;
 let overlayWin = null;
+let pricePopupWin = null;
 let hubWin = null;
 let mobaWin = null;
 let mobaBarView = null;
 let mobaPageView = null;
 let clipboardTimer = null;
+let fgPollTimer = null;
 let lastClipText = '';
 let preferredGearSlot = null;
 let lastCopiedItem = null;
+let lastEvalResult = null;
 let lastMarketResult = null;
+let lastMarketMeta = null;
 let marketRequestSeq = 0;
 let overlayExpanded = false;
+let pricePopupPinned = false;
+let pricePopupOpenedAt = 0;
+let lastPoeHwnd = null;
+let ctrlDRegistered = false;
+let escRegistered = false;
+let priceCheckInFlight = false;
+let suppressClipboardMonitorUntil = 0;
 
 function getEffectiveLevel() {
   const settings = store.getSettings();
@@ -139,7 +152,7 @@ function shouldAutoPriceCheck(parsedItem) {
   if (!parsedItem) return false;
   if (parsedItem.rarity === 'Unique' || parsedItem.rarity === 'Rare' || parsedItem.rarity === 'Currency') return true;
   if (parsedItem.bucket === 'currency' || parsedItem.bucket === 'jewel' || parsedItem.bucket === 'map') return true;
-  if (parsedItem.bucket === 'gem' && (parsedItem.gemLevel || 0) >= 14) return true;
+  if (parsedItem.bucket === 'gem' && (/uncut|bruta/i.test(parsedItem.itemClass || '') || (parsedItem.gemLevel || 0) >= 14)) return true;
   if ((parsedItem.itemLevel || 0) >= 78) return true;
   return false;
 }
@@ -208,10 +221,151 @@ function setOverlayExpandedState(expanded) {
 }
 
 function broadcast(channel, payload) {
-  for (const win of [overlayWin, hubWin]) {
+  for (const win of [overlayWin, hubWin, pricePopupWin]) {
     if (win && !win.isDestroyed()) {
       win.webContents.send(channel, payload);
     }
+  }
+}
+
+function isPointOnAnyDisplay(x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  return screen.getAllDisplays().some((d) => {
+    const b = d.bounds;
+    return x >= b.x - 100 && x <= b.x + b.width - 60 && y >= b.y - 20 && y <= b.y + b.height - 40;
+  });
+}
+
+function createPricePopupWindow() {
+  if (pricePopupWin && !pricePopupWin.isDestroyed()) return pricePopupWin;
+
+  pricePopupWin = new BrowserWindow({
+    width: 444,
+    height: 570,
+    transparent: true,
+    frame: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    hasShadow: false,
+    focusable: true,
+    show: false,
+    title: 'POE2 Price Check',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  pricePopupWin.setAlwaysOnTop(true, 'screen-saver');
+  pricePopupWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  pricePopupWin.loadFile(path.join(__dirname, '../renderer/price-popup.html'));
+
+  pricePopupWin.on('blur', () => {
+    if (!pricePopupWin || pricePopupWin.isDestroyed()) return;
+    if (pricePopupPinned) return;
+    if (Date.now() - pricePopupOpenedAt < 450) return;
+    hidePricePopup(false);
+  });
+
+  pricePopupWin.on('closed', () => {
+    pricePopupWin = null;
+    unregisterEscapeShortcut();
+  });
+
+  return pricePopupWin;
+}
+
+function registerEscapeShortcut() {
+  if (escRegistered) return;
+  try {
+    escRegistered = globalShortcut.register('Escape', () => {
+      if (pricePopupWin && !pricePopupWin.isDestroyed() && pricePopupWin.isVisible()) {
+        hidePricePopup(true);
+      } else {
+        unregisterEscapeShortcut();
+      }
+    });
+  } catch (_) {
+    escRegistered = false;
+  }
+}
+
+function unregisterEscapeShortcut() {
+  if (!escRegistered) return;
+  try {
+    globalShortcut.unregister('Escape');
+  } catch (_) {}
+  escRegistered = false;
+}
+
+function positionPricePopupNearCursor(cursorPoint) {
+  if (!pricePopupWin || pricePopupWin.isDestroyed()) return;
+  const cursor = cursorPoint || screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor) || screen.getPrimaryDisplay();
+  const bounds = display.bounds;
+  const popupW = 444;
+  const popupH = 570;
+  const pad = 14;
+
+  // Prefer placing to the right of cursor (like Overwolf / Awakened PoE Trade); flip left if near right edge
+  let x = cursor.x + 28;
+  if (x + popupW > bounds.x + bounds.width - pad) {
+    x = cursor.x - popupW - 24;
+  }
+  x = Math.max(bounds.x + pad, Math.min(x, bounds.x + bounds.width - popupW - pad));
+
+  let y = cursor.y - 90;
+  y = Math.max(bounds.y + pad, Math.min(y, bounds.y + bounds.height - popupH - pad));
+
+  pricePopupWin.setBounds({ x: Math.round(x), y: Math.round(y), width: popupW, height: popupH });
+}
+
+function showPricePopup(payload = {}, cursorPoint = null) {
+  const win = createPricePopupWindow();
+  positionPricePopupNearCursor(cursorPoint);
+  pricePopupOpenedAt = Date.now();
+
+  const settings = store.getSettings();
+  const statePayload = {
+    marketMeta: lastMarketMeta,
+    status: settings.marketStatus || 'available',
+    pinned: pricePopupPinned,
+    parsedItem: lastCopiedItem,
+    evalResult: lastEvalResult,
+    marketResult: lastMarketResult,
+    loading: false,
+    notice: '',
+    noticeError: false,
+    ...payload
+  };
+
+  const sendState = () => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('pricePopup:state', statePayload);
+    }
+  };
+
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', sendState);
+  } else {
+    sendState();
+  }
+
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.show();
+  win.focus();
+  registerEscapeShortcut();
+}
+
+function hidePricePopup(restoreGameFocus = true) {
+  unregisterEscapeShortcut();
+  if (pricePopupWin && !pricePopupWin.isDestroyed() && pricePopupWin.isVisible()) {
+    pricePopupWin.hide();
+  }
+  if (restoreGameFocus && lastPoeHwnd && winHelper) {
+    winHelper.focusWindow(lastPoeHwnd).catch(() => {});
   }
 }
 
@@ -219,12 +373,13 @@ function createOverlayWindow() {
   const primary = screen.getPrimaryDisplay();
   const workArea = primary.workArea;
   const saved = store.getSettings().overlayBounds;
+  const validSaved = saved && isPointOnAnyDisplay(saved.x, saved.y);
 
   overlayWin = new BrowserWindow({
     width: 540,
     height: 290,
-    x: saved && Number.isFinite(saved.x) ? saved.x : workArea.x + 18,
-    y: saved && Number.isFinite(saved.y) ? saved.y : workArea.y + 18,
+    x: validSaved ? saved.x : workArea.x + 18,
+    y: validSaved ? saved.y : workArea.y + 18,
     transparent: true,
     frame: false,
     alwaysOnTop: true,
@@ -256,6 +411,9 @@ function createOverlayWindow() {
 
   overlayWin.on('closed', () => {
     overlayWin = null;
+    if (!hubWin && pricePopupWin && !pricePopupWin.isDestroyed()) {
+      pricePopupWin.destroy();
+    }
   });
 }
 
@@ -284,6 +442,9 @@ function createHubWindow() {
   hubWin.loadFile(path.join(__dirname, '../renderer/hub.html'));
   hubWin.on('closed', () => {
     hubWin = null;
+    if (!overlayWin && pricePopupWin && !pricePopupWin.isDestroyed()) {
+      pricePopupWin.destroy();
+    }
   });
 }
 
@@ -405,39 +566,182 @@ function toggleOverlay() {
   }
 }
 
-function triggerQuickPriceCheckShortcut() {
-  if (!overlayWin || overlayWin.isDestroyed()) {
-    createOverlayWindow();
-  }
-  if (!overlayWin.isVisible()) {
-    overlayWin.show();
-    overlayWin.setAlwaysOnTop(true, 'screen-saver');
+function waitMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function copyHoveredItemFromPoe2() {
+  const prevClip = clipboard.readText() || '';
+  suppressClipboardMonitorUntil = Date.now() + 950;
+  clipboard.writeText('');
+
+  const sent = winHelper ? await winHelper.sendCtrlC() : false;
+  if (!sent) {
+    clipboard.writeText(prevClip);
+    return { copied: false, text: '', prevClip };
   }
 
-  // If clipboard currently contains a PoE 2 item that wasn't evaluated yet, evaluate & price-check it now
-  const clip = clipboard.readText() || '';
-  if (isPoeClipboardText(clip)) {
-    const parsed = parsePoeItem(clip);
-    if (parsed && (!lastCopiedItem || lastCopiedItem.raw !== clip)) {
-      lastCopiedItem = parsed;
-      const evalRes = evaluateClipboardItem(clip, store.getActiveBuild(), getEffectiveLevel());
-      if (evalRes) broadcast('eval:result', evalRes);
-      runItemMarketCheck(parsed, { manual: true }).catch(() => {});
-    } else if (parsed && !lastMarketResult) {
-      runItemMarketCheck(parsed, { manual: true }).catch(() => {});
+  const deadline = Date.now() + 360;
+  while (Date.now() < deadline) {
+    const txt = clipboard.readText() || '';
+    if (txt && isPoeClipboardText(txt)) {
+      lastClipText = txt;
+      return { copied: true, text: txt, prevClip };
     }
+    await waitMs(20);
   }
 
-  overlayWin.webContents.send('overlay:togglePriceDrawer', {
-    lastItem: lastCopiedItem,
-    lastResult: lastMarketResult
-  });
+  // Restore previous clipboard so we never clobber user data when hovering empty space
+  clipboard.writeText(prevClip);
+  return { copied: false, text: '', prevClip };
+}
+
+async function triggerQuickPriceCheckShortcut(source = 'hotkey') {
+  if (priceCheckInFlight) return;
+  priceCheckInFlight = true;
+
+  try {
+    const cursor = screen.getCursorScreenPoint();
+    const fg = winHelper ? await winHelper.getForegroundWindow() : { isPoe2: false, isSelf: false, hwnd: '0' };
+    if (fg.isPoe2 && fg.hwnd && fg.hwnd !== '0') {
+      lastPoeHwnd = fg.hwnd;
+    }
+
+    // If user pressed Ctrl+D on a second item while our price popup still had focus, return focus to PoE 2 first
+    if (!fg.isPoe2 && fg.isSelf && source === 'hotkey' && lastPoeHwnd && winHelper) {
+      if (pricePopupWin && !pricePopupWin.isDestroyed() && pricePopupWin.isVisible()) {
+        pricePopupWin.hide();
+      }
+      await winHelper.focusWindow(lastPoeHwnd);
+      await waitMs(45);
+      fg.isPoe2 = true;
+    }
+
+    // If triggered inside PoE 2 via Ctrl+D / Alt+D, automatically send Ctrl+C to capture the hovered item
+    if (fg.isPoe2 && source === 'hotkey') {
+      const { copied, text, prevClip } = await copyHoveredItemFromPoe2();
+
+      if (copied && text) {
+        const evalRes = evaluateClipboardItem(text, store.getActiveBuild(), getEffectiveLevel());
+        const parsed = (evalRes && evalRes.item) || parsePoeItem(text);
+        if (parsed) {
+          lastCopiedItem = parsed;
+          lastEvalResult = evalRes || null;
+          let savedSlot = null;
+          if (evalRes && store.getSettings().autoCaptureGear !== false && evalRes.slotId) {
+            savedSlot = store.saveEquippedItem(evalRes, preferredGearSlot);
+            if (savedSlot) {
+              evalRes.savedSlot = savedSlot;
+              broadcast('state:update', getFullState());
+            }
+          }
+          if (evalRes) broadcast('eval:result', evalRes);
+
+          showPricePopup({
+            parsedItem: parsed,
+            evalResult: evalRes || null,
+            marketResult: null,
+            loading: true,
+            notice: ''
+          }, cursor);
+
+          runItemMarketCheck(parsed, { savedSlot, manual: true }).catch(() => {});
+          return;
+        }
+      }
+
+      // Nothing copied under cursor (e.g. unpicked ground label or empty area)
+      if (isPoeClipboardText(prevClip)) {
+        const parsedPrev = parsePoeItem(prevClip);
+        if (parsedPrev && (!lastCopiedItem || lastCopiedItem.raw !== prevClip)) {
+          lastCopiedItem = parsedPrev;
+          lastEvalResult = evaluateClipboardItem(prevClip, store.getActiveBuild(), getEffectiveLevel());
+          showPricePopup({
+            parsedItem: parsedPrev,
+            evalResult: lastEvalResult,
+            marketResult: null,
+            loading: true,
+            notice: 'Nenhum item novo sob o cursor — avaliando o último item copiado. Dica: itens no chão precisam ser pegos (inventário/baú/chat) antes do Ctrl+D.'
+          }, cursor);
+          runItemMarketCheck(parsedPrev, { manual: true }).catch(() => {});
+          return;
+        }
+      }
+
+      showPricePopup({
+        notice: lastCopiedItem
+          ? 'Nenhum item novo sob o cursor (mostrando o último avaliado). Dica: no PoE 2, itens no chão precisam ser pegos no inventário ou com tooltip aberto antes de apertar Ctrl+D.'
+          : 'Nenhum item detectado sob o cursor! No PoE 2, passe o mouse sobre um item no inventário, baú, equipamento ou chat e aperte Ctrl+D (itens no chão precisam ser pegos primeiro).'
+      }, cursor);
+      return;
+    }
+
+    // Triggered from desktop / HUD button / overlay click
+    const clip = clipboard.readText() || '';
+    if (isPoeClipboardText(clip)) {
+      const parsed = parsePoeItem(clip);
+      if (parsed && (!lastCopiedItem || lastCopiedItem.raw !== clip)) {
+        lastCopiedItem = parsed;
+        lastEvalResult = evaluateClipboardItem(clip, store.getActiveBuild(), getEffectiveLevel());
+        if (lastEvalResult) broadcast('eval:result', lastEvalResult);
+        showPricePopup({
+          parsedItem: parsed,
+          evalResult: lastEvalResult,
+          marketResult: null,
+          loading: true,
+          notice: ''
+        }, cursor);
+        runItemMarketCheck(parsed, { manual: true }).catch(() => {});
+        return;
+      }
+      if (parsed && !lastMarketResult) {
+        showPricePopup({
+          parsedItem: parsed,
+          evalResult: lastEvalResult,
+          marketResult: null,
+          loading: true,
+          notice: ''
+        }, cursor);
+        runItemMarketCheck(parsed, { manual: true }).catch(() => {});
+        return;
+      }
+    }
+
+    showPricePopup({ notice: '' }, cursor);
+  } finally {
+    priceCheckInFlight = false;
+  }
+}
+
+function startForegroundWatcher() {
+  if (process.platform !== 'win32' || !winHelper) return;
+  const syncCtrlD = async () => {
+    try {
+      const fg = await winHelper.getForegroundWindow();
+      const shouldBind = Boolean(fg.isPoe2 || fg.isSelf);
+      if (fg.isPoe2 && fg.hwnd && fg.hwnd !== '0') {
+        lastPoeHwnd = fg.hwnd;
+      }
+      if (shouldBind && !ctrlDRegistered) {
+        ctrlDRegistered = globalShortcut.register('CommandOrControl+D', () => {
+          triggerQuickPriceCheckShortcut('hotkey');
+        });
+      } else if (!shouldBind && ctrlDRegistered) {
+        globalShortcut.unregister('CommandOrControl+D');
+        ctrlDRegistered = false;
+      }
+    } catch (_) {}
+  };
+
+  syncCtrlD();
+  fgPollTimer = setInterval(syncCtrlD, 450);
 }
 
 function startClipboardMonitor() {
   lastClipText = clipboard.readText() || '';
   clipboardTimer = setInterval(() => {
     try {
+      if (Date.now() < suppressClipboardMonitorUntil) return;
       const current = clipboard.readText() || '';
       if (!current || current === lastClipText) return;
       lastClipText = current;
@@ -447,6 +751,7 @@ function startClipboardMonitor() {
       const result = evaluateClipboardItem(current, store.getActiveBuild(), getEffectiveLevel());
       if (result) {
         lastCopiedItem = result.item || parsePoeItem(current);
+        lastEvalResult = result;
         let savedSlot = null;
         if (store.getSettings().autoCaptureGear !== false && result.slotId) {
           savedSlot = store.saveEquippedItem(result, preferredGearSlot);
@@ -631,7 +936,9 @@ function registerIpc() {
 
   ipcMain.handle('market:getMeta', async () => {
     try {
-      return await getMarketMetaPayload(false);
+      const meta = await getMarketMetaPayload(false);
+      lastMarketMeta = meta;
+      return meta;
     } catch (err) {
       return { error: err.message, leagues: [], activeLeague: 'Standard', rates: null, topItems: [] };
     }
@@ -641,6 +948,7 @@ function registerIpc() {
     try {
       if (league) store.updateSettings({ marketLeague: league });
       const meta = await getMarketMetaPayload(true, league || null);
+      lastMarketMeta = meta;
       broadcast('market:meta', meta);
       broadcast('state:update', getFullState());
       return meta;
@@ -714,6 +1022,11 @@ function registerIpc() {
   ipcMain.on('window:toggleOverlay', () => toggleOverlay());
   ipcMain.on('window:toggleLock', () => toggleLock());
   ipcMain.on('overlay:setExpanded', (_e, expanded) => setOverlayExpandedState(expanded));
+  ipcMain.on('pricePopup:open', () => triggerQuickPriceCheckShortcut('ui'));
+  ipcMain.on('pricePopup:close', () => hidePricePopup(true));
+  ipcMain.on('pricePopup:setPinned', (_e, pinned) => {
+    pricePopupPinned = Boolean(pinned);
+  });
 }
 
 app.whenReady().then(() => {
@@ -721,6 +1034,8 @@ app.whenReady().then(() => {
   store = new BuildStore(dataDir);
   watcher = new ClientWatcher({ logPath: store.getSettings().customLogPath });
   marketEngine = new MarketPriceEngine({ cacheDir: dataDir });
+  winHelper = new WinInputHelper();
+  winHelper.start();
 
   watcher.on('state', () => {
     broadcast('state:update', getFullState());
@@ -733,22 +1048,30 @@ app.whenReady().then(() => {
 
   registerIpc();
   createOverlayWindow();
+  createPricePopupWindow();
   createHubWindow();
   startClipboardMonitor();
+  startForegroundWatcher();
 
-  // Warm up PoE 2 live leagues & poe.ninja exchange rates in background
+  // Warm up PoE 2 live leagues, item translations & poe.ninja exchange rates in background
   getMarketMetaPayload(false)
-    .then((meta) => broadcast('market:meta', meta))
+    .then((meta) => {
+      lastMarketMeta = meta;
+      broadcast('market:meta', meta);
+    })
     .catch(() => {});
+  marketEngine.ensureItemTranslationMap().catch(() => {});
 
   globalShortcut.register('Alt+H', () => toggleOverlay());
   globalShortcut.register('Alt+L', () => toggleLock());
-  globalShortcut.register('Alt+D', () => triggerQuickPriceCheckShortcut());
+  globalShortcut.register('Alt+D', () => triggerQuickPriceCheckShortcut('hotkey'));
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (clipboardTimer) clearInterval(clipboardTimer);
+  if (fgPollTimer) clearInterval(fgPollTimer);
+  if (winHelper) winHelper.stop();
   if (watcher) watcher.stop();
 });
 
