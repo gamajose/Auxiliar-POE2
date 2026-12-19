@@ -81,6 +81,62 @@ function getActivePhase() {
   return selectActivePhase(store.getActiveBuild(), watcher ? watcher.getState() : {}, store.getSettings());
 }
 
+const MOBALYTICS_BUILD_URL = /^https:\/\/(www\.)?mobalytics\.gg\/poe-2\/builds\//i;
+
+/**
+ * Loads a Mobalytics guide in a hidden window, reads the page's build state and saves it.
+ * `replaceBuildId`: an older saved copy of the same guide to drop once the new one is in.
+ */
+async function importMobalyticsUrl(url, replaceBuildId = null) {
+  const target = String(url || '').trim();
+  if (!MOBALYTICS_BUILD_URL.test(target)) {
+    return { ok: false, error: 'Link inválido' };
+  }
+  const win = new BrowserWindow({
+    show: false,
+    width: 1280,
+    height: 900,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  try {
+    await win.loadURL(target).catch(() => {});
+    let snapshot = null;
+    for (let i = 0; i < 40 && !win.isDestroyed(); i++) {
+      const ready = await win.webContents.executeJavaScript('Boolean(window.__PRELOADED_STATE__ && window.__PRELOADED_STATE__.poe2State)').catch(() => false);
+      if (ready) {
+        snapshot = await win.webContents.executeJavaScript(MOBALYTICS_CAPTURE_SCRIPT);
+        break;
+      }
+      await waitMs(500);
+    }
+    if (!snapshot || !snapshot.state) {
+      return { ok: false, error: 'Página sem dados da build' };
+    }
+    const build = parseImportedPayload(snapshot, { sourceUrl: target });
+    store.upsertBuild(build);
+    if (replaceBuildId && replaceBuildId !== build.id) store.removeBuild(replaceBuildId);
+    store.updateSettings({ phaseOverride: 'auto' });
+    tryAutoSyncPlanner();
+    broadcast('state:update', getFullState());
+    return { ok: true, build: { id: build.id, name: build.name, phases: build.phases.length } };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
+/**
+ * Builds imported from Mobalytics before v0.6.0 kept 4 fixed phases and broken skills
+ * ("presentation"). If the active build is one of those, re-import it from its link.
+ */
+async function upgradeLegacyMobalyticsBuild() {
+  const active = store.getActiveBuild();
+  if (!active || active.source === 'mobalytics' || !MOBALYTICS_BUILD_URL.test(active.sourceUrl || '')) return;
+  const res = await importMobalyticsUrl(active.sourceUrl, active.id);
+  broadcast('live:event', { type: 'build', ok: res.ok, buildName: res.ok ? res.build.name : active.name, phases: res.ok ? res.build.phases : 0, error: res.error || '' });
+}
+
 function getFilterInfo() {
   const docsDir = findPoe2DocsDir();
   const base = findBaseFilterFile(docsDir);
@@ -909,44 +965,7 @@ function registerIpc() {
     }
   });
 
-  // One-click import: load the guide in a hidden window, read the page's build state, close it.
-  ipcMain.handle('mobalytics:importUrl', async (_e, url) => {
-    const target = String(url || '').trim();
-    if (!/^https:\/\/(www\.)?mobalytics\.gg\/poe-2\/builds\//i.test(target)) {
-      return { ok: false, error: 'Link inválido' };
-    }
-    const win = new BrowserWindow({
-      show: false,
-      width: 1280,
-      height: 900,
-      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
-    });
-    try {
-      await win.loadURL(target).catch(() => {});
-      let snapshot = null;
-      for (let i = 0; i < 40 && !win.isDestroyed(); i++) {
-        const ready = await win.webContents.executeJavaScript('Boolean(window.__PRELOADED_STATE__ && window.__PRELOADED_STATE__.poe2State)').catch(() => false);
-        if (ready) {
-          snapshot = await win.webContents.executeJavaScript(MOBALYTICS_CAPTURE_SCRIPT);
-          break;
-        }
-        await waitMs(500);
-      }
-      if (!snapshot || !snapshot.state) {
-        return { ok: false, error: 'Página sem dados da build' };
-      }
-      const build = parseImportedPayload(snapshot, { sourceUrl: target });
-      store.upsertBuild(build);
-      store.updateSettings({ phaseOverride: 'auto' });
-      tryAutoSyncPlanner();
-      broadcast('state:update', getFullState());
-      return { ok: true, build: { id: build.id, name: build.name, phases: build.phases.length } };
-    } catch (err) {
-      return { ok: false, error: err.message };
-    } finally {
-      if (!win.isDestroyed()) win.destroy();
-    }
-  });
+  ipcMain.handle('mobalytics:importUrl', (_e, url) => importMobalyticsUrl(url));
 
   ipcMain.handle('build:importText', (_e, { rawText, sourceUrl }) => {
     try {
@@ -1097,6 +1116,7 @@ app.whenReady().then(() => {
   createOverlayWindow();
   createPricePopupWindow();
   createHubWindow();
+  setTimeout(() => upgradeLegacyMobalyticsBuild().catch(() => {}), 3000);
   startClipboardMonitor();
   startForegroundWatcher();
 

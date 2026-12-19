@@ -110,6 +110,14 @@ class BuildStore {
     return build;
   }
 
+  removeBuild(buildId) {
+    const before = this.data.builds.length;
+    this.data.builds = this.data.builds.filter((b) => b.id !== buildId);
+    if (!this.data.builds.length) this.data.builds = [DEFAULT_BUILD];
+    if (this.data.activeBuildId === buildId) this.data.activeBuildId = this.data.builds[0].id;
+    if (this.data.builds.length !== before) this.save();
+  }
+
   setActiveBuild(buildId) {
     if (this.data.builds.some((b) => b.id === buildId)) {
       this.data.activeBuildId = buildId;

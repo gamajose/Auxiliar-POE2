@@ -1104,6 +1104,7 @@ window.poeHud.onLiveEvent((ev) => {
   else if (ev.type === 'passive_unalloc') pushFeed('RESPEC', `Removida: ${ev.passiveName}`, 'OK');
   else if (ev.type === 'filter') pushFeed('FILTRO', `PoE2 carregou ${ev.filterName}`, 'MATCH');
   else if (ev.type === 'planner') pushFeed('ÁRVORE', `Build Planner baixado: ${ev.buildName}`, 'MATCH');
+  else if (ev.type === 'build') pushFeed('BUILD', ev.ok ? `${ev.buildName} · ${ev.phases} etapas` : `✕ ${ev.buildName}: ${ev.error}`, ev.ok ? 'MATCH' : 'OK');
 });
 
 window.poeHud.onEvaluation((res) => {
