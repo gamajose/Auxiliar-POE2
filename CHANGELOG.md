@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.0] - 2026-12-19
+
+### Added
+- **Importação real das etapas do Mobalytics** (`src/core/mobalytics-variants.js`): o app lê os dados estruturados que a página do guia já entrega ao navegador (`__PRELOADED_STATE__`) e cria uma fase para cada etapa do autor (ex.: `Act 1`, `Act 2`, `Act 5-6`, `Campaign End`, `BV Swap`, `BV Step 3`), com gemas + suportes + ícones oficiais, equipamento recomendado por slot, árvore completa e ascendência de cada etapa. Substitui as 4 fases fixas (`A1-2`, `A3-4`, `CRUEL`, `END`).
+- **Importar com 1 clique pelo link** (aba Import → `Importar`): abre o guia em uma janela oculta, lê a build e fecha; o navegador embutido continua disponível em `Abrir`.
+- **Rastreamento automático da etapa (olho no cabeçalho)** (`src/core/phase-selector.js`): na campanha a etapa segue o ato atual lido do `Client.txt`; no endgame segue o nível; o seletor ao lado fixa uma etapa manualmente. Hideouts não mudam o ato. Etapas paralelas do guia (ex.: "Twink") ficam só na escolha manual.
+- **Item do guia no Meu Set**: slot vazio mostra o item recomendado da etapa (ícone, nome, atributos); o inspetor exibe o card `GUIA`.
+- **Progresso da árvore pela etapa ativa**: `Caminho Alocado` compara as passivas alocadas (Client.txt) com a árvore da etapa atual, e a aba Árvore lista os notables novos de cada etapa.
+- Tabelas geradas a partir do Path of Building PoE 2 (MIT): `src/core/data/passive-hashes.json` (hash da árvore → id do jogo, `scripts/gen-passive-hashes.js`) e `src/core/data/gems-pob.json` (gemas do 1.0 que faltavam, `scripts/gen-gem-meta.js`).
+
+### Changed
+- **`.build` mais completo**: passivas com o intervalo de nível em que aparecem nas etapas, skills iguais em etapas seguidas agrupadas em uma entrada, e o item do guia por slot como dica de inventário (Uniques por nome).
+- **Interface mais direta**: removidos os textos explicativos (dicas de `Ctrl+C`, banners e estados vazios longos) em Hub, overlay e popup de preço; atalhos aparecem como teclas.
+
+### Fixed
+- Skills importadas aparecendo como `presentation` (a captura antiga usava o `alt` da primeira imagem de qualquer bloco da página).
+- Gemas do 1.0 sem id no `.build` (Viper Strike, Blade Vortex, Ethereal Knives, Excision, entre outras).
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

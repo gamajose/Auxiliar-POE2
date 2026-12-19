@@ -36,6 +36,7 @@ const {
 } = require('../core/build-planner');
 const { parseImportedPayload, MOBALYTICS_CAPTURE_SCRIPT } = require('../core/mobalytics-importer');
 const { WinInputHelper } = require('./win-input-helper');
+const { selectActivePhase } = require('../core/phase-selector');
 
 let store;
 let watcher;
@@ -73,6 +74,11 @@ function getEffectiveLevel() {
     if (p) return p.minLevel;
   }
   return (watcher && watcher.getState().level) || 1;
+}
+
+/** Build phase for where the character is now (act/endgame from Client.txt, or manual pick). */
+function getActivePhase() {
+  return selectActivePhase(store.getActiveBuild(), watcher ? watcher.getState() : {}, store.getSettings());
 }
 
 function getFilterInfo() {
@@ -113,16 +119,18 @@ function tryAutoSyncPlanner() {
 function getFullState() {
   const build = store.getActiveBuild();
   const live = watcher ? watcher.getState() : null;
+  const activePhase = getActivePhase();
   return {
     builds: store.listBuilds(),
     build,
     live,
+    activePhaseId: activePhase ? activePhase.id : null,
     settings: store.getSettings(),
     equippedGear: store.getEquippedGear(),
     marketHistory: store.getMarketHistory(),
     filterInfo: getFilterInfo(),
     plannerInfo: getPlannerInfo(),
-    passiveProgress: computePassiveProgress(build, live ? live.passives : [])
+    passiveProgress: computePassiveProgress(build, live ? live.passives : [], activePhase ? activePhase.id : null)
   };
 }
 
@@ -622,7 +630,7 @@ async function triggerQuickPriceCheckShortcut(source = 'hotkey') {
       const { copied, text, prevClip } = await copyHoveredItemFromPoe2();
 
       if (copied && text) {
-        const evalRes = evaluateClipboardItem(text, store.getActiveBuild(), getEffectiveLevel());
+        const evalRes = evaluateClipboardItem(text, store.getActiveBuild(), getEffectiveLevel(), getActivePhase());
         const parsed = (evalRes && evalRes.item) || parsePoeItem(text);
         if (parsed) {
           lastCopiedItem = parsed;
@@ -655,7 +663,7 @@ async function triggerQuickPriceCheckShortcut(source = 'hotkey') {
         const parsedPrev = parsePoeItem(prevClip);
         if (parsedPrev && (!lastCopiedItem || lastCopiedItem.raw !== prevClip)) {
           lastCopiedItem = parsedPrev;
-          lastEvalResult = evaluateClipboardItem(prevClip, store.getActiveBuild(), getEffectiveLevel());
+          lastEvalResult = evaluateClipboardItem(prevClip, store.getActiveBuild(), getEffectiveLevel(), getActivePhase());
           showPricePopup({
             parsedItem: parsedPrev,
             evalResult: lastEvalResult,
@@ -682,7 +690,7 @@ async function triggerQuickPriceCheckShortcut(source = 'hotkey') {
       const parsed = parsePoeItem(clip);
       if (parsed && (!lastCopiedItem || lastCopiedItem.raw !== clip)) {
         lastCopiedItem = parsed;
-        lastEvalResult = evaluateClipboardItem(clip, store.getActiveBuild(), getEffectiveLevel());
+        lastEvalResult = evaluateClipboardItem(clip, store.getActiveBuild(), getEffectiveLevel(), getActivePhase());
         if (lastEvalResult) broadcast('eval:result', lastEvalResult);
         showPricePopup({
           parsedItem: parsed,
@@ -748,7 +756,7 @@ function startClipboardMonitor() {
 
       if (!isPoeClipboardText(current)) return;
 
-      const result = evaluateClipboardItem(current, store.getActiveBuild(), getEffectiveLevel());
+      const result = evaluateClipboardItem(current, store.getActiveBuild(), getEffectiveLevel(), getActivePhase());
       if (result) {
         lastCopiedItem = result.item || parsePoeItem(current);
         lastEvalResult = result;
@@ -793,7 +801,7 @@ function registerIpc() {
 
   ipcMain.handle('filter:sync', () => {
     try {
-      const res = generateHybridFilter(store.getActiveBuild(), getEffectiveLevel());
+      const res = generateHybridFilter(store.getActiveBuild(), getEffectiveLevel(), { activePhase: getActivePhase() });
       broadcast('state:update', getFullState());
       return res;
     } catch (err) {
@@ -901,6 +909,45 @@ function registerIpc() {
     }
   });
 
+  // One-click import: load the guide in a hidden window, read the page's build state, close it.
+  ipcMain.handle('mobalytics:importUrl', async (_e, url) => {
+    const target = String(url || '').trim();
+    if (!/^https:\/\/(www\.)?mobalytics\.gg\/poe-2\/builds\//i.test(target)) {
+      return { ok: false, error: 'Link inválido' };
+    }
+    const win = new BrowserWindow({
+      show: false,
+      width: 1280,
+      height: 900,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
+    });
+    try {
+      await win.loadURL(target).catch(() => {});
+      let snapshot = null;
+      for (let i = 0; i < 40 && !win.isDestroyed(); i++) {
+        const ready = await win.webContents.executeJavaScript('Boolean(window.__PRELOADED_STATE__ && window.__PRELOADED_STATE__.poe2State)').catch(() => false);
+        if (ready) {
+          snapshot = await win.webContents.executeJavaScript(MOBALYTICS_CAPTURE_SCRIPT);
+          break;
+        }
+        await waitMs(500);
+      }
+      if (!snapshot || !snapshot.state) {
+        return { ok: false, error: 'Página sem dados da build' };
+      }
+      const build = parseImportedPayload(snapshot, { sourceUrl: target });
+      store.upsertBuild(build);
+      store.updateSettings({ phaseOverride: 'auto' });
+      tryAutoSyncPlanner();
+      broadcast('state:update', getFullState());
+      return { ok: true, build: { id: build.id, name: build.name, phases: build.phases.length } };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    } finally {
+      if (!win.isDestroyed()) win.destroy();
+    }
+  });
+
   ipcMain.handle('build:importText', (_e, { rawText, sourceUrl }) => {
     try {
       const build = parseImportedPayload(rawText, { sourceUrl });
@@ -991,7 +1038,7 @@ function registerIpc() {
 
   ipcMain.handle('market:getBuyPreset', (_e, slotId) => {
     const build = store.getActiveBuild();
-    const phase = getPhaseForLevel(build, getEffectiveLevel());
+    const phase = getActivePhase() || getPhaseForLevel(build, getEffectiveLevel());
     return buildBuyPresetForSlot(slotId, phase);
   });
 

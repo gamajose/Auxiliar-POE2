@@ -115,6 +115,10 @@ function playChime(verdict) {
 
 function getActivePhase() {
   if (!state.build || !state.build.phases || !state.build.phases.length) return null;
+  if (state.activePhaseId) {
+    const picked = state.build.phases.find((p) => p.id === state.activePhaseId);
+    if (picked) return picked;
+  }
   if (state.settings.phaseOverride && state.settings.phaseOverride !== 'auto') {
     const forced = state.build.phases.find((p) => p.id === state.settings.phaseOverride);
     if (forced) return forced;
@@ -164,7 +168,7 @@ function renderHud() {
 
       const img = document.createElement('img');
       img.className = 'skill-chip-ico';
-      img.src = window.POE_ICONS.getSkillIcon(sk.name);
+      img.src = sk.icon || window.POE_ICONS.getSkillIcon(sk.name);
       img.alt = '';
       chip.appendChild(img);
 
@@ -187,13 +191,14 @@ function renderHud() {
     if (sk && sk.supports && sk.supports.length) {
       els.supportsStrip.classList.remove('hidden');
       els.supportsStrip.innerHTML = '';
-      for (const sup of sk.supports) {
+      sk.supports.forEach((sup, i) => {
         const s = document.createElement('span');
         s.className = 'sup-chip';
         if (state.verifiedGems.has(sup.toLowerCase())) s.classList.add('verified');
-        s.innerHTML = `<img src="assets/icons/gem-uncut-support.webp" alt="" /><span>${escapeHtml(sup)}</span>`;
+        const ico = (sk.supportIcons && sk.supportIcons[i]) || 'assets/icons/gem-uncut-support.webp';
+        s.innerHTML = `<img src="${escapeHtml(ico)}" alt="" /><span>${escapeHtml(sup)}</span>`;
         els.supportsStrip.appendChild(s);
-      }
+      });
     } else {
       els.supportsStrip.classList.add('hidden');
     }
@@ -301,7 +306,7 @@ function showEvaluation(res) {
   els.evalMarketStrip.classList.remove('hidden');
   els.evalMarketTier.classList.add('hidden');
   els.evalMarketIcon.src = 'assets/icons/currency-exalted.webp';
-  els.evalMarketText.innerHTML = '<span class="m-dim">Aperte Ctrl+D sobre o item no jogo para ver preço</span>';
+  els.evalMarketText.innerHTML = '<span class="m-dim">Ctrl+D</span>';
 
   playChime(res.verdict);
   scheduleEvalAutoHide(9500);
@@ -355,7 +360,7 @@ function renderPriceDrawer() {
   const res = state.lastMarketResult;
   if (!res) {
     els.pdItemName.textContent = 'Price Check · Mercado PoE 2';
-    els.pdItemMeta.textContent = 'Passe o mouse em um item no jogo e aperte Ctrl+C';
+    els.pdItemMeta.textContent = 'Ctrl+C';
     els.pdSellFast.textContent = '--';
     els.pdSellFastSub.textContent = '--';
     els.pdSellFair.textContent = '--';
@@ -363,7 +368,7 @@ function renderPriceDrawer() {
     els.pdBuyMin.textContent = '--';
     els.pdBuyMinSub.textContent = '--';
     els.pdFiltersWrap.classList.add('hidden');
-    els.pdListings.innerHTML = '<div class="pd-empty">Nenhum item consultado ainda. Dê Ctrl+C em qualquer item no PoE 2 ou clique em "Comprar" para simular um item do zero.</div>';
+    els.pdListings.innerHTML = '<div class="pd-empty">Ctrl+C</div>';
     return;
   }
 
@@ -478,7 +483,7 @@ function renderPriceDrawer() {
     }).join('');
   } else {
     els.pdListingsTitle.textContent = 'ANÚNCIOS AO VIVO NO MERCADO';
-    els.pdListings.innerHTML = `<div class="pd-empty">${escapeHtml(res.error || 'Nenhum anúncio encontrado com esses filtros. Desmarque algum atributo e clique em Rebuscar.')}</div>`;
+    els.pdListings.innerHTML = `<div class="pd-empty">${escapeHtml(res.error || '0 anúncios')}</div>`;
   }
 }
 
@@ -562,6 +567,7 @@ els.btnHide.addEventListener('click', () => {
 
 window.poeHud.onState((payload) => {
   if (payload.build) state.build = payload.build;
+  if ('activePhaseId' in payload) state.activePhaseId = payload.activePhaseId;
   if (payload.live) state.live = payload.live;
   if (payload.settings) state.settings = payload.settings;
   if (payload.passiveProgress) state.passiveProgress = payload.passiveProgress;
@@ -600,6 +606,7 @@ window.poeHud.onTogglePriceDrawer((payload) => {
 
 window.poeHud.getInitialState().then((payload) => {
   state.build = payload.build;
+  state.activePhaseId = payload.activePhaseId || null;
   state.live = payload.live;
   state.settings = payload.settings;
   state.passiveProgress = payload.passiveProgress;

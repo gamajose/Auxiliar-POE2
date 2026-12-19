@@ -56,13 +56,15 @@ function parseLogLine(line) {
   if (zoneMatch) {
     const areaLevel = parseInt(zoneMatch[1], 10);
     const areaCode = zoneMatch[2].trim();
-    const { act, isEndgame } = parseZoneAct(areaCode);
+    const { act, actNum, isEndgame, transient } = parseZoneAct(areaCode);
     return {
       type: 'zone',
       areaLevel,
       areaCode,
       act,
-      isEndgame
+      actNum,
+      isEndgame,
+      transient
     };
   }
 
@@ -115,6 +117,8 @@ class ClientWatcher extends EventEmitter {
       areaCode: null,
       areaLevel: null,
       act: 'A1',
+      actNum: null,
+      isEndgame: false,
       passives: [],
       lastEventAt: null
     };
@@ -226,7 +230,11 @@ class ClientWatcher extends EventEmitter {
     } else if (ev.type === 'zone') {
       this.state.areaCode = ev.areaCode;
       this.state.areaLevel = ev.areaLevel;
-      this.state.act = ev.act;
+      if (!ev.transient) {
+        this.state.act = ev.act;
+        if (ev.actNum) this.state.actNum = ev.actNum;
+        this.state.isEndgame = Boolean(ev.isEndgame);
+      }
     } else if (ev.type === 'passive') {
       if (!this.state.passives.some((p) => p.id === ev.passiveId)) {
         this.state.passives.push({ id: ev.passiveId, name: ev.passiveName });

@@ -1,9 +1,9 @@
 # Auxiliar POE2 — Build Companion HUD & Price Checker
 
-![Version](https://img.shields.io/badge/versão-0.5.0-10b981?style=for-the-badge)
+![Version](https://img.shields.io/badge/versão-0.6.0-10b981?style=for-the-badge)
 ![Game](https://img.shields.io/badge/Path%20of%20Exile%202-PT--BR%20%26%20EN-e2b15b?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows-Electron%2035-38bdf8?style=for-the-badge)
-![Tests](https://img.shields.io/badge/testes-12%2F12%20passando-10b981?style=for-the-badge)
+![Tests](https://img.shields.io/badge/testes-18%2F18%20passando-10b981?style=for-the-badge)
 
 Overlay transparente e ultraleve para **Path of Exile 2** que reúne em um único app local — **sem Overwolf e sem anúncios** — tudo que você precisa durante o leveling e o endgame:
 
@@ -12,7 +12,7 @@ Overlay transparente e ultraleve para **Path of Exile 2** que reúne em um únic
 - **Meu Set (Paperdoll visual)** com ícones oficiais do PoE 2 e checklist de atributos por peça
 - **Sincronização nativa da Árvore de Passivas (`.build`)** diretamente no Build Planner in-game
 - **Gerador de Filtro Híbrido FilterBlade** (`POE2_BuildHud.filter`) adaptado à sua fase atual
-- **Importador de builds do Mobalytics** com navegador embutido + **Monitor em tempo real do `Client.txt`**
+- **Importador de builds do Mobalytics** com todas as etapas do guia (Act 1 → endgame) + **rastreamento automático da etapa pelo `Client.txt`**
 
 ---
 
@@ -70,7 +70,7 @@ Gera e sincroniza o arquivo oficial `POE2_BuildHud.build` direto em `Documents\M
 | **Avaliador por Build & Slot** | Regras específicas por slot (ex.: Botas priorizam Vel. de Movimento, Peitoral prioriza Vida/Evasão/Res/Espírito, Arma prioriza Físico/Vel. Ataque/Veneno) + verificação de gemas ativas e futuras (`GUARDAR`). |
 | **Build Planner (`.build`)** | Exporta e importa arquivos `.build` oficiais do PoE 2, destacando o caminho completo na árvore do jogo. |
 | **Filtro Híbrido FilterBlade** | Lê seu filtro base em `Documents\My Games\Path of Exile 2` e gera `POE2_BuildHud.filter` destacando armas, uniques e gemas da fase atual sem perder suas regras do FilterBlade. |
-| **Importador Mobalytics** | Navegador embutido para abrir guias do Mobalytics e capturar a build em 1 clique, além de suporte a colagem de JSON/texto e download automático de `.build`. |
+| **Importador Mobalytics** | Cole o link do guia e importe em 1 clique: cada etapa do autor (Act 1, Act 2… BV Step 3) vira uma fase com gemas, suportes, ícones, equipamento recomendado e árvore. O olho no cabeçalho segue o ato/nível do `Client.txt` e troca a etapa sozinho. Também aceita `.build`, JSON e texto. |
 | **Monitor `Client.txt` ao Vivo** | Detecta automaticamente subida de nível, troca de ato/mapa, passivas alocadas/removidas e recarga de filtro (PT-BR e EN). |
 
 ---

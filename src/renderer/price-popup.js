@@ -122,7 +122,7 @@ function renderHeader() {
   if (item && item.corrupted) metaParts.push('Corrompido');
   if (res && res.relaxed) metaParts.push('Filtro flexibilizado');
 
-  els.itemMeta.textContent = metaParts.join(' · ') || 'Passe o mouse em um item no PoE 2 e aperte Ctrl+D';
+  els.itemMeta.textContent = metaParts.join(' · ') || 'Ctrl+D';
 
   if (ev) {
     els.buildBadge.className = `pp-build-badge ${ev.verdict || 'OK'}`;
@@ -313,7 +313,7 @@ function renderMarketResult() {
     }).join('');
   } else {
     els.listingsTitle.textContent = 'ANÚNCIOS AO VIVO NO MERCADO';
-    els.listings.innerHTML = `<div class="pp-empty">${escapeHtml(res.error || 'Nenhum anúncio encontrado com esses filtros. Desmarque algum atributo acima e clique em Rebuscar.')}</div>`;
+    els.listings.innerHTML = `<div class="pp-empty">${escapeHtml(res.error || '0 anúncios')}</div>`;
   }
 }
 

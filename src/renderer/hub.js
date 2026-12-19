@@ -60,8 +60,20 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
+/** "A1 · Act 1" for short codes; just the label when the short form is only a cut of it. */
+function phaseTitle(p) {
+  if (!p) return '';
+  const short = String(p.short || '').replace(/…$/, '');
+  return !short || String(p.label || '').startsWith(short) ? (p.label || p.short) : `${p.short} · ${p.label}`;
+}
+
 function getActivePhase() {
   if (!appState.build || !appState.build.phases || !appState.build.phases.length) return null;
+  // The main process picks the phase from act/endgame/level (Client.txt) or the manual choice.
+  if (appState.activePhaseId) {
+    const picked = appState.build.phases.find((x) => x.id === appState.activePhaseId);
+    if (picked) return picked;
+  }
   const ov = appState.settings.phaseOverride;
   if (ov && ov !== 'auto') {
     const p = appState.build.phases.find((x) => x.id === ov);
@@ -110,9 +122,16 @@ function renderPaperdoll(phase) {
       iconSrc = window.POE_ICONS.getUniqueIcon(eq.name);
     }
 
+    const guide = (phase && phase.gear && phase.gear[s.id]) || null;
+    if (!eq && guide && guide.icon) iconSrc = guide.icon;
+
     const badgeText = eq ? `${eq.score}%` : 'Ctrl+C';
     const badgeCls = eq ? eq.verdict : 'EMPTY';
-    const subName = eq ? eq.name : (s.id === 'weapon' && phase ? (phase.weaponClasses || []).join(' / ') : meta.label);
+    const subName = eq
+      ? eq.name
+      : guide
+        ? guide.name
+        : (s.id === 'weapon' && phase ? (phase.weaponClasses || []).join(' / ') : meta.label);
 
     // Mini stat icon dots (green = has stat, red = missing stat, gray = target)
     let dotsHtml = '';
@@ -162,7 +181,7 @@ function renderPaperdoll(phase) {
     avgEl.textContent = `Média ${avg}%`;
     avgEl.className = `pill ${avg >= 70 ? 'pill-em' : avg >= 45 ? 'pill-gold' : 'pill-red'}`;
   } else {
-    avgEl.textContent = 'Aguardando Ctrl+C';
+    avgEl.textContent = '--';
     avgEl.className = 'pill pill-dim';
   }
 
@@ -200,12 +219,26 @@ function renderSlotInspector(phase) {
     ? eq.statChecks
     : priorities.map((id, idx) => ({ id, hit: null, essential: idx === 0 }));
 
-  const headerTitle = eq ? eq.name : `Nenhum item verificado em ${meta.label}`;
+  const guide = (phase && phase.gear && phase.gear[slotId]) || null;
+  if (!eq && guide && guide.icon) iconSrc = guide.icon;
+
+  const headerTitle = eq ? eq.name : meta.label;
   const headerSub = eq
     ? `${eq.baseType || eq.slot || meta.label}${eq.itemLevel ? ` · iLv ${eq.itemLevel}` : ''} · ${eq.rarity || ''}`
-    : (slotId === 'weapon' && phase
-      ? `Classes aceitas: ${(phase.weaponClasses || []).join(', ')} — dê Ctrl+C na sua arma no jogo`
-      : `Passe o mouse em ${meta.label} no PoE 2 e aperte Ctrl+C para validar`);
+    : (slotId === 'weapon' && phase ? (phase.weaponClasses || []).join(' / ') : '');
+
+  const guideHtml = guide
+    ? `<div class="guide-item ${guide.unique ? 'unique' : ''}">
+         ${guide.icon ? `<img src="${escapeHtml(guide.icon)}" alt="" />` : ''}
+         <div class="guide-item-body">
+           <div class="guide-item-head">
+             <span class="pill pill-gold">GUIA · ${escapeHtml(phase.short)}</span>
+             <span class="guide-item-name">${escapeHtml(guide.name)}</span>
+           </div>
+           ${(guide.mods || []).map((m) => `<div class="guide-item-mod">${escapeHtml(m)}</div>`).join('')}
+         </div>
+       </div>`
+    : '';
 
   const scoreRingHtml = eq
     ? `<div class="insp-score-box">
@@ -262,7 +295,7 @@ function renderSlotInspector(phase) {
        </div>`
     : `<div class="insp-market-val">
          <img src="assets/icons/currency-exalted.webp" alt="" />
-         <span>Quer comprar um upgrade para ${escapeHtml(meta.label)}?</span>
+         <span>${escapeHtml(meta.label)}</span>
        </div>`;
 
   const marketBarHtml = `
@@ -292,6 +325,7 @@ function renderSlotInspector(phase) {
     </div>
 
     ${avoidHtml}
+    ${guideHtml}
     ${marketBarHtml}
 
     <div class="insp-section-title">
@@ -343,25 +377,23 @@ function renderAll() {
   $('charBadge').textContent = `${live.character ? live.character + ' · ' : ''}LV ${live.level || 1}`;
   $('actBadge').textContent = live.areaCode ? `${live.act} · ${live.areaCode}` : '--';
 
-  // Phase tabs
-  const pt = $('phaseTabs');
-  pt.innerHTML = '';
-  const autoBtn = document.createElement('button');
-  autoBtn.className = `seg-btn ${appState.settings.phaseOverride === 'auto' ? 'active' : ''}`;
-  autoBtn.textContent = 'AUTO';
-  autoBtn.onclick = () => window.poeHud.updateSettings({ phaseOverride: 'auto' });
-  pt.appendChild(autoBtn);
-
+  // Phase picker: eye = follow the game automatically (Client.txt), list = pin a step
+  const isAuto = !appState.settings.phaseOverride || appState.settings.phaseOverride === 'auto';
+  const trackBtn = $('btnTrack');
+  trackBtn.classList.toggle('active', isAuto);
+  trackBtn.classList.toggle('online', isAuto && Boolean(live.connected));
+  const phaseSel = $('phaseSelect');
+  phaseSel.innerHTML = '';
   for (const p of (b && b.phases) || []) {
-    const btn = document.createElement('button');
-    btn.className = `seg-btn ${appState.settings.phaseOverride === p.id ? 'active' : ''}`;
-    btn.textContent = p.short;
-    btn.onclick = () => window.poeHud.updateSettings({ phaseOverride: p.id });
-    pt.appendChild(btn);
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = p.stage === 'alt' ? `${p.label} ◇` : p.label;
+    if (phase && p.id === phase.id) opt.selected = true;
+    phaseSel.appendChild(opt);
   }
 
   // Tab 1: Meu Set (Paperdoll + Inspector)
-  $('phaseLabel').textContent = phase ? `${phase.short} · ${phase.label}` : '--';
+  $('phaseLabel').textContent = phase ? phaseTitle(phase) : '--';
   renderPaperdoll(phase);
   renderSlotInspector(phase);
 
@@ -369,26 +401,30 @@ function renderAll() {
   const sm = $('skillsMatrix');
   sm.innerHTML = '';
   const skills = (phase && phase.skills) || [];
-  $('skillCount').textContent = `${skills.length} skills`;
+  $('skillCount').textContent = phase ? `${phase.label} · ${skills.length}` : '0';
 
   for (const sk of skills) {
     const card = document.createElement('div');
-    card.className = 'skill-card';
-    const roleClass = sk.role === 'main' ? 'pill-em' : sk.role === 'boss' ? 'pill-gold' : sk.role === 'spirit' ? 'pill-cyan' : 'pill-purple';
-    const roleText = ROLE_LABELS[sk.role] || 'SKILL';
-    const skillIcon = window.POE_ICONS.getSkillIcon(sk.name);
+    card.className = `skill-card${sk.role === 'main' ? ' skill-card-main' : ''}`;
+    const skillIcon = sk.icon || window.POE_ICONS.getSkillIcon(sk.name);
+    const rolePill = sk.role && sk.role !== 'skill'
+      ? `<span class="pill ${sk.role === 'main' ? 'pill-em' : sk.role === 'boss' ? 'pill-gold' : sk.role === 'spirit' ? 'pill-cyan' : 'pill-purple'}">${ROLE_LABELS[sk.role] || ''}</span>`
+      : '';
+    const setPill = sk.weaponSet ? `<span class="pill pill-dim" title="Weapon set">${escapeHtml(sk.weaponSet.replace('set', 'W'))}</span>` : '';
+    const supports = (sk.supports || []).map((s, i) => {
+      const ico = (sk.supportIcons && sk.supportIcons[i]) || 'assets/icons/gem-uncut-support.webp';
+      return `<span class="sup-badge"><img src="${escapeHtml(ico)}" alt="" /><span>${escapeHtml(s)}</span></span>`;
+    }).join('');
 
     card.innerHTML = `
       <div class="skill-card-head">
-        <img class="skill-art" src="${skillIcon}" alt="${escapeHtml(sk.name)}" />
+        <img class="skill-art" src="${escapeHtml(skillIcon)}" alt="${escapeHtml(sk.name)}" />
         <div class="skill-card-info">
           <div class="skill-card-name">${escapeHtml(sk.name)}</div>
         </div>
-        <span class="pill ${roleClass}">${roleText}</span>
+        ${setPill}${rolePill}
       </div>
-      <div class="pill-cloud">
-        ${(sk.supports || []).map((s) => `<span class="sup-badge"><img src="assets/icons/gem-uncut-support.webp" alt="" /><span>${escapeHtml(s)}</span></span>`).join('')}
-      </div>
+      ${supports ? `<div class="pill-cloud">${supports}</div>` : ''}
     `;
     sm.appendChild(card);
   }
@@ -405,7 +441,9 @@ function renderAll() {
 
   const tpm = $('treePhasesMatrix');
   tpm.innerHTML = '';
-  for (const ph of prog.phases || []) {
+  // Side setups (alt) go last; the leveling path reads top to bottom.
+  const treePhases = [...(prog.phases || [])].sort((a, b) => (a.stage === 'alt') - (b.stage === 'alt'));
+  for (const ph of treePhases) {
     const card = document.createElement('div');
     card.className = 'card';
     const isComplete = ph.total > 0 && ph.allocated >= ph.total;
@@ -427,10 +465,10 @@ function renderAll() {
 
     card.innerHTML = `
       <div class="card-title">
-        <span>${ph.short} · ${ph.label}</span>
+        <span>${escapeHtml(phaseTitle(ph))}</span>
         <span class="pill ${badgeCls}">${ph.allocated} / ${ph.total} pts</span>
       </div>
-      <div class="pill-cloud">${chips || '<span class="pill pill-dim">Sem passivas mapeadas nesta fase</span>'}</div>
+      <div class="pill-cloud">${chips || '<span class="pill pill-dim">—</span>'}</div>
     `;
     tpm.appendChild(card);
   }
@@ -544,7 +582,7 @@ function renderMarketHistory() {
   $('mkHistoryCount').textContent = String(hist.length);
 
   if (!hist.length) {
-    list.innerHTML = '<div class="mk-empty">Seus itens avaliados via Ctrl+C aparecerão aqui com o valor estimado.</div>';
+    list.innerHTML = '<div class="mk-empty"><span class="kbd">Ctrl+C</span></div>';
     return;
   }
 
@@ -589,7 +627,7 @@ function renderMarketListingsHtml(res) {
     `;
   }
   if (!Array.isArray(res.listings) || !res.listings.length) {
-    return `<div class="mk-empty">${escapeHtml(res.error || 'Nenhum anúncio encontrado para esses critérios.')}</div>`;
+    return `<div class="mk-empty">${escapeHtml(res.error || '0 anúncios')}</div>`;
   }
   return res.listings.map((l) => {
     const ico = window.POE_ICONS.getCurrencyIcon(l.priceCurrency);
@@ -610,7 +648,7 @@ function renderMarketSellView(loadingInfo = null) {
 
   if (loadingInfo) {
     header.textContent = `CONSULTANDO: ${loadingInfo.itemName || 'ITEM'}...`;
-    body.innerHTML = '<div class="mk-empty">Buscando anúncios reais no mercado do Path of Exile 2...</div>';
+    body.innerHTML = '<div class="mk-empty">…</div>';
     return;
   }
 
@@ -619,7 +657,7 @@ function renderMarketSellView(loadingInfo = null) {
     header.textContent = 'ÚLTIMO ITEM COPIADO (CTRL+C)';
     body.innerHTML = `
       <div class="mk-empty">
-        Passe o mouse em qualquer item no Path of Exile 2 e aperte <span class="kbd">Ctrl+C</span> para avaliar automaticamente quanto ele vale para <strong>vender</strong> ou <strong>comprar</strong> no mercado.
+        <span class="kbd">Ctrl+C</span>
       </div>
     `;
     return;
@@ -693,7 +731,7 @@ function renderMarketSellView(loadingInfo = null) {
 function renderBuyStatsList() {
   const container = $('buyStatsList');
   if (!appState.buyFilters.length) {
-    container.innerHTML = '<div class="mk-empty" style="padding:10px">Sem atributos selecionados. Clique em "Ideais da Build" ou adicione um atributo acima.</div>';
+    container.innerHTML = '<div class="mk-empty" style="padding:10px">—</div>';
     return;
   }
 
@@ -760,7 +798,7 @@ async function runBuySimulatorSearch() {
   };
 
   $('mkBuyResHeader').textContent = 'CONSULTANDO PREÇO DE COMPRA...';
-  $('mkBuyResults').innerHTML = '<div class="mk-empty">Buscando os anúncios mais baratos no Trade2 ao vivo...</div>';
+  $('mkBuyResults').innerHTML = '<div class="mk-empty">…</div>';
   $('btnMkOpenBuyTrade').classList.add('hidden');
 
   const res = await window.poeHud.searchMarketBuy(spec);
@@ -768,7 +806,7 @@ async function runBuySimulatorSearch() {
 
   if (!res || !res.ok) {
     $('mkBuyResHeader').textContent = 'ERRO NA CONSULTA';
-    $('mkBuyResults').innerHTML = `<div class="mk-empty">${escapeHtml((res && res.error) || 'Falha ao consultar mercado.')}</div>`;
+    $('mkBuyResults').innerHTML = `<div class="mk-empty">${escapeHtml((res && res.error) || 'Erro no mercado')}</div>`;
     return;
   }
 
@@ -811,7 +849,7 @@ function renderRatesTable() {
     : items;
 
   if (!filtered.length) {
-    container.innerHTML = '<div class="mk-empty">Carregando cotações ao vivo do poe.ninja...</div>';
+    container.innerHTML = '<div class="mk-empty">…</div>';
     return;
   }
 
@@ -988,6 +1026,9 @@ async function runImportBuildFile() {
   }
 }
 
+$('btnTrack').addEventListener('click', () => window.poeHud.updateSettings({ phaseOverride: 'auto' }));
+$('phaseSelect').addEventListener('change', (e) => window.poeHud.updateSettings({ phaseOverride: e.target.value }));
+
 $('btnQuickTree').addEventListener('click', runPlannerSync);
 $('btnSyncPlanner').addEventListener('click', runPlannerSync);
 $('btnOpenPlannerDir').addEventListener('click', () => window.poeHud.openPlannerDir());
@@ -997,6 +1038,25 @@ $('btnImportBuildFile2').addEventListener('click', runImportBuildFile);
 $('btnOpenBrowser').addEventListener('click', () => {
   const url = $('urlInput').value.trim() || 'https://mobalytics.gg/poe-2/builds/acidic-concoction-pathfinder';
   window.poeHud.openMobalytics(url);
+});
+
+$('btnImportUrl').addEventListener('click', async () => {
+  const url = $('urlInput').value.trim();
+  if (!url) return;
+  const btn = $('btnImportUrl');
+  btn.disabled = true;
+  setStatus('importStatus', '…');
+  try {
+    const res = await window.poeHud.importMobalyticsUrl(url);
+    if (res && res.ok) {
+      setStatus('importStatus', `✓ ${res.build.name} · ${res.build.phases} etapas`);
+      pushFeed('BUILD', `Importada: ${res.build.name}`, 'MATCH');
+    } else {
+      setStatus('importStatus', `✕ ${(res && res.error) || 'Erro'}`, true);
+    }
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 $('btnImportPaste').addEventListener('click', async () => {
@@ -1024,6 +1084,7 @@ $('btnPickLog').addEventListener('click', () => window.poeHud.pickLogFile());
 window.poeHud.onState((payload) => {
   if (payload.builds) appState.builds = payload.builds;
   if (payload.build) appState.build = payload.build;
+  if ('activePhaseId' in payload) appState.activePhaseId = payload.activePhaseId;
   if (payload.live) appState.live = payload.live;
   if (payload.settings) appState.settings = payload.settings;
   if (payload.equippedGear) appState.equippedGear = payload.equippedGear;
@@ -1086,6 +1147,7 @@ window.poeHud.onHubSwitchTab((tabId) => {
 window.poeHud.getInitialState().then((payload) => {
   appState.builds = payload.builds;
   appState.build = payload.build;
+  appState.activePhaseId = payload.activePhaseId || null;
   appState.live = payload.live;
   appState.settings = payload.settings;
   appState.equippedGear = payload.equippedGear || {};

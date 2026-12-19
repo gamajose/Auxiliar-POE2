@@ -114,7 +114,10 @@ function buildPlannerPayload(build) {
     throw new Error('Build inválida para o Build Planner');
   }
 
-  const phases = Array.isArray(build.phases) ? build.phases : [];
+  const allPhases = Array.isArray(build.phases) ? build.phases : [];
+  // Side setups ("alt" variants of a guide) are not part of the leveling path.
+  const phases = allPhases.filter((p) => p.stage !== 'alt');
+  const perPhaseTree = build.treeMode === 'per-phase';
   const ascId = resolveAscendancyId(build.ascendancyId || build.ascendancy);
 
   // 1. Passives (preserve exact imported official passives if present, otherwise compile from phases)
@@ -128,6 +131,29 @@ function buildPlannerPayload(build) {
         seenPassives.add(clean.id);
         passives.push(clean);
       }
+    }
+  } else if (perPhaseTree) {
+    // Each phase holds its full tree: a node spans from the first to the last phase that has it.
+    const spans = new Map();
+    for (const phase of phases) {
+      for (const node of phase.passiveNodes || []) {
+        const id = typeof node === 'string' ? node.trim() : String(node && node.id || '').trim();
+        if (!id) continue;
+        const span = spans.get(id);
+        if (span) {
+          span.hi = clampLevel(phase.maxLevel, 100);
+        } else {
+          spans.set(id, { node, phase, lo: clampLevel(phase.minLevel, 1), hi: clampLevel(phase.maxLevel, 100) });
+        }
+      }
+    }
+    for (const [id, { node, phase, lo, hi }] of spans) {
+      const entry = { id, level_interval: [lo, hi >= 100 ? 100 : hi] };
+      if (node && typeof node === 'object' && (node.notable || node.keystone || node.ascendancy)) {
+        const tag = node.ascendancy ? `<gold>{[ASC · ${phase.short}]}` : `<green>{[${phase.short}]}`;
+        entry.additional_text = `${tag} <bold>{${node.name || id}}`;
+      }
+      passives.push(entry);
     }
   } else {
     for (const phase of phases) {
@@ -187,9 +213,12 @@ function buildPlannerPayload(build) {
       }
     }
   } else {
+    // Same gem with the same supports in consecutive phases becomes one entry with a wider level range.
+    const openBySetup = new Map();
     for (const phase of phases) {
       const lo = clampLevel(phase.minLevel, 1);
       const hi = clampLevel(phase.maxLevel, 100);
+      const seenThisPhase = new Set();
       for (const sk of phase.skills || []) {
         const metaId = resolveGemMetadataId(sk.name, 'active');
         if (!metaId) continue;
@@ -197,9 +226,17 @@ function buildPlannerPayload(build) {
         if (seenSkillPhase.has(key)) continue;
         seenSkillPhase.add(key);
 
-        const supports = (sk.supports || [])
+        const supports = Array.from(new Set((sk.supports || [])
           .map((supName) => resolveGemMetadataId(supName, 'support'))
-          .filter(Boolean);
+          .filter(Boolean)));
+
+        const setupKey = `${metaId}|${supports.join(',')}`;
+        seenThisPhase.add(setupKey);
+        const open = openBySetup.get(setupKey);
+        if (open && open.level_interval[1] === lo - 1) {
+          open.level_interval[1] = hi;
+          continue;
+        }
 
         const skillEntry = {
           id: metaId,
@@ -207,9 +244,13 @@ function buildPlannerPayload(build) {
           additional_text: `<green>{[${phase.short}]} ${(sk.role || 'skill').toUpperCase()} — ${sk.name}`
         };
         if (supports.length) {
-          skillEntry.support_skills = Array.from(new Set(supports));
+          skillEntry.support_skills = supports;
         }
         skills.push(skillEntry);
+        openBySetup.set(setupKey, skillEntry);
+      }
+      for (const k of [...openBySetup.keys()]) {
+        if (!seenThisPhase.has(k)) openBySetup.delete(k);
       }
     }
   }
@@ -230,6 +271,35 @@ function buildPlannerPayload(build) {
         if (slot.unique_name) clean.unique_name = String(slot.unique_name);
         if (slot.additional_text) clean.additional_text = String(slot.additional_text);
         inventorySlots.push(clean);
+      }
+    }
+  } else if (phases.some((p) => p.gear && Object.keys(p.gear).length)) {
+    // Guide gear per phase: the recommended item and its key mods for each slot.
+    const GEAR_TO_INVENTORY = {
+      weapon: 'Weapon1', offhand: 'Weapon2', helmet: 'Helm1', body: 'BodyArmour1', gloves: 'Gloves1',
+      boots: 'Boots1', amulet: 'Amulet1', belt: 'Belt1', ring1: 'Ring1', ring2: 'Ring2', flask: 'Flask1'
+    };
+    const open = new Map();
+    for (const phase of phases) {
+      const lo = clampLevel(phase.minLevel, 1);
+      const hi = clampLevel(phase.maxLevel, 100);
+      for (const [slotId, invId] of Object.entries(GEAR_TO_INVENTORY)) {
+        const item = phase.gear && phase.gear[slotId];
+        if (!item || !item.name) {
+          open.delete(invId);
+          continue;
+        }
+        const prev = open.get(invId);
+        if (prev && prev.key === item.name && prev.entry.level_interval[1] === lo - 1) {
+          prev.entry.level_interval[1] = hi;
+          continue;
+        }
+        const entry = { inventory_id: invId, slot_x: 0, slot_y: 0, level_interval: [lo, hi] };
+        if (item.unique) entry.unique_name = item.name;
+        const mods = (item.mods || []).slice(0, 4).join('\n');
+        entry.additional_text = `<bold>{[${phase.short}] ${item.name}}${mods ? `\n${mods}` : ''}`;
+        inventorySlots.push(entry);
+        open.set(invId, { key: item.name, entry });
       }
     }
   } else {
@@ -506,7 +576,7 @@ function parseOfficialBuildFile(input, meta = {}) {
  * Computes passive tree progress comparing allocated passives from Client.txt
  * against the active build's planned passive nodes.
  */
-function computePassiveProgress(build, allocatedList = []) {
+function computePassiveProgress(build, allocatedList = [], activePhaseId = null) {
   const allocatedIds = new Set(
     (allocatedList || [])
       .map((p) => (typeof p === 'string' ? p : p && p.id))
@@ -514,8 +584,10 @@ function computePassiveProgress(build, allocatedList = []) {
   );
 
   const phases = (build && Array.isArray(build.phases)) ? build.phases : [];
+  const perPhaseTree = Boolean(build && build.treeMode === 'per-phase');
   const allNodes = [];
   const phaseSummaries = [];
+  let prevSeqIds = new Set();
 
   for (const phase of phases) {
     const nodes = (phase.passiveNodes || []).map((n) => {
@@ -536,11 +608,17 @@ function computePassiveProgress(build, allocatedList = []) {
     });
 
     const allocatedCount = nodes.filter((n) => n.allocated).length;
-    const notables = nodes.filter((n) => n.notable || n.keystone || n.ascendancy);
+    const isKey = (n) => n.notable || n.keystone || n.ascendancy;
+    // Per-phase trees repeat earlier nodes: list only the key nodes this step adds.
+    const notables = perPhaseTree
+      ? nodes.filter((n) => isKey(n) && !prevSeqIds.has(n.id))
+      : nodes.filter(isKey);
+    if (perPhaseTree && phase.stage !== 'alt') prevSeqIds = new Set(nodes.map((n) => n.id));
     phaseSummaries.push({
       id: phase.id,
       short: phase.short,
       label: phase.label,
+      stage: phase.stage || null,
       total: nodes.length,
       allocated: allocatedCount,
       nodes,
@@ -549,10 +627,16 @@ function computePassiveProgress(build, allocatedList = []) {
     allNodes.push(...nodes);
   }
 
-  const totalPlanned = allNodes.length;
-  const matchedAllocated = allNodes.filter((n) => n.allocated).length;
-  const nextNode = allNodes.find((n) => !n.allocated) || null;
-  const nextNotables = allNodes.filter((n) => !n.allocated && (n.notable || n.keystone || n.ascendancy)).slice(0, 6);
+  // Per-phase trees: progress is measured against the step you are on, not the sum of all steps.
+  const activeSummary = perPhaseTree
+    ? (phaseSummaries.find((p) => p.id === activePhaseId) || phaseSummaries.find((p) => p.stage !== 'alt') || phaseSummaries[0])
+    : null;
+  const targetNodes = activeSummary ? activeSummary.nodes : allNodes;
+
+  const totalPlanned = targetNodes.length;
+  const matchedAllocated = targetNodes.filter((n) => n.allocated).length;
+  const nextNode = targetNodes.find((n) => !n.allocated) || null;
+  const nextNotables = targetNodes.filter((n) => !n.allocated && (n.notable || n.keystone || n.ascendancy)).slice(0, 6);
 
   return {
     totalPlanned,
