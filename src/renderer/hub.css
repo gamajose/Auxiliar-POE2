@@ -1500,3 +1500,124 @@ html, body {
 }
 
 .hidden { display: none !important; }
+
+/* Phase picker: eye = follow the game (Client.txt), select = pin a build step */
+.phase-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.phase-picker .select {
+  max-width: 220px;
+}
+
+.track-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.track-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.track-btn.active {
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.5);
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.track-btn.active.online {
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.45);
+}
+
+/* Skills: main skill highlighted, real gem icons on supports */
+.skill-card-main {
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.skill-art {
+  object-fit: contain;
+}
+
+.sup-badge img {
+  width: 18px;
+  height: 18px;
+}
+
+/* Guide item recommended by the imported build for the selected slot */
+.guide-item {
+  display: flex;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: rgba(226, 177, 91, 0.07);
+  border: 1px solid var(--gold-border);
+}
+
+.guide-item.unique {
+  background: rgba(175, 96, 37, 0.12);
+  border-color: rgba(175, 96, 37, 0.5);
+}
+
+.guide-item img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.guide-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.guide-item-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 2px;
+}
+
+.guide-item-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guide-item.unique .guide-item-name {
+  color: #f0a060;
+}
+
+.guide-item-mod {
+  font-size: 11px;
+  color: #93c5fd;
+}
+
+/* In-game path to the synced tree: P › Build Planner › name */
+.tree-ingame {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #cbd5e1;
+  padding: 6px 2px;
+}
+
+.tree-arrow {
+  color: var(--muted);
+}

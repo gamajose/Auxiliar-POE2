@@ -477,18 +477,30 @@ function getSlotBucket(itemClass) {
   return 'other';
 }
 
+// Acts in the normal campaign before the cruel replays (C1_, C2_...), which count as act 4+N.
+const NORMAL_CAMPAIGN_ACTS = 4;
+
+/**
+ * Maps a Client.txt area code to an act.
+ * `actNum` is the campaign act number used to pick the build step (null when unknown).
+ * `transient` marks hideouts: visiting one says nothing about campaign progress.
+ */
 function parseZoneAct(areaCode) {
-  if (!areaCode) return { act: '?', isEndgame: false };
+  if (!areaCode) return { act: '?', actNum: null, isEndgame: false, transient: false };
   const code = String(areaCode);
-  if (/^G1_/i.test(code)) return { act: 'A1', isEndgame: false };
-  if (/^G2_/i.test(code)) return { act: 'A2', isEndgame: false };
-  if (/^G3_/i.test(code)) return { act: 'A3', isEndgame: false };
-  if (/^G4_/i.test(code)) return { act: 'A4', isEndgame: false };
-  if (/^C1_|^G1C/i.test(code)) return { act: 'A1C', isEndgame: false };
-  if (/^C2_|^G2C/i.test(code)) return { act: 'A2C', isEndgame: false };
-  if (/^C3_|^G3C/i.test(code)) return { act: 'A3C', isEndgame: false };
-  if (/Map|Atlas|Endgame|Hideout/i.test(code)) return { act: 'END', isEndgame: true };
-  return { act: code.slice(0, 6), isEndgame: false };
+  if (/Hideout/i.test(code)) return { act: 'HO', actNum: null, isEndgame: false, transient: true };
+  const cruel = code.match(/^C(\d+)_|^G(\d+)C/i);
+  if (cruel) {
+    const n = Number(cruel[1] || cruel[2]);
+    return { act: `A${n}C`, actNum: NORMAL_CAMPAIGN_ACTS + n, isEndgame: false, transient: false };
+  }
+  const normal = code.match(/^G(\d+)_/i);
+  if (normal) {
+    const n = Number(normal[1]);
+    return { act: `A${n}`, actNum: n, isEndgame: false, transient: false };
+  }
+  if (/Map|Atlas|Endgame/i.test(code)) return { act: 'END', actNum: null, isEndgame: true, transient: false };
+  return { act: code.slice(0, 6), actNum: null, isEndgame: false, transient: false };
 }
 
 module.exports = {

@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('poeHud', {
   clearAllGear: () => ipcRenderer.invoke('gear:clearAll'),
   selectGearSlot: (slotId) => ipcRenderer.invoke('gear:selectSlot', slotId),
   openMobalytics: (url) => ipcRenderer.invoke('mobalytics:open', url),
+  importMobalyticsUrl: (url) => ipcRenderer.invoke('mobalytics:importUrl', url),
   importBuildText: (rawText, sourceUrl) => ipcRenderer.invoke('build:importText', { rawText, sourceUrl }),
   resetPreset: () => ipcRenderer.invoke('build:resetPreset'),
   pickLogFile: () => ipcRenderer.invoke('log:pick'),

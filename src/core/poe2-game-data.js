@@ -31,6 +31,23 @@ function resolveAscendancyName(idOrName) {
   return raw;
 }
 
+// Fill gaps (gems added after the tables above were built) from Path of Building's gem data.
+// Existing entries win; see scripts/gen-gem-meta.js.
+(function mergePobGems() {
+  let pob;
+  try {
+    pob = require('./data/gems-pob.json');
+  } catch (_) {
+    return;
+  }
+  for (const [kind, table] of [['active', ACTIVE_GEM_TO_META], ['support', SUPPORT_GEM_TO_META]]) {
+    for (const [key, [meta, name]] of Object.entries(pob[kind] || {})) {
+      if (!table[key]) table[key] = meta;
+      if (!META_TO_GEM_NAME[meta]) META_TO_GEM_NAME[meta] = name;
+    }
+  }
+})();
+
 function resolveGemMetadataId(nameOrMeta, kind = 'any') {
   if (!nameOrMeta) return null;
   const raw = String(nameOrMeta).trim();

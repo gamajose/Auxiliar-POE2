@@ -73,8 +73,8 @@ function stripOnlineFilterHeader(content) {
   return lines.slice(idx).join('\n');
 }
 
-function buildRulesBlock(build, level) {
-  const phase = getPhaseForLevel(build, level);
+function buildRulesBlock(build, level, activePhase = null) {
+  const phase = activePhase || getPhaseForLevel(build, level);
   const blocks = [];
 
   blocks.push('#==============================================================================');
@@ -201,7 +201,7 @@ function generateHybridFilter(build, level, options = {}) {
     baseName = path.basename(baseInfo.path);
   }
 
-  const { phase, rulesText, summary } = buildRulesBlock(build, level);
+  const { phase, rulesText, summary } = buildRulesBlock(build, level, options.activePhase || null);
   const fullFilter = `${rulesText}\n${baseContent}`;
   const outPath = path.join(docsDir, OUTPUT_FILTER_FILENAME);
   fs.writeFileSync(outPath, fullFilter, 'utf8');

@@ -642,11 +642,11 @@ function evaluateCurrencyOrTradeable(parsed) {
   };
 }
 
-function evaluateClipboardItem(rawText, build, currentLevel) {
+function evaluateClipboardItem(rawText, build, currentLevel, phaseOverride = null) {
   const parsed = parsePoeItem(rawText);
   if (!parsed) return null;
 
-  const activePhase = getPhaseForLevel(build, currentLevel);
+  const activePhase = phaseOverride || getPhaseForLevel(build, currentLevel);
   if (parsed.bucket === 'gem') {
     return evaluateGem(parsed, build, activePhase);
   }

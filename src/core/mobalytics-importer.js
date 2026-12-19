@@ -3,6 +3,7 @@
 const { DEFAULT_BUILD } = require('./default-build');
 const { normalizeItemClass } = require('./ptbr-dict');
 const { isOfficialBuildFile, parseOfficialBuildFile } = require('./build-planner');
+const { isMobalyticsState, parseMobalyticsState } = require('./mobalytics-variants');
 
 /**
  * Known PoE 2 skill / support keywords for smart text & DOM extraction
@@ -82,11 +83,17 @@ function normalizeBuildSchema(raw) {
         skills: Array.isArray(p.skills)
           ? p.skills
               .filter((s) => s && s.name)
-              .map((s) => ({
-                name: String(s.name).trim(),
-                role: s.role || 'skill',
-                supports: Array.isArray(s.supports) ? s.supports.map((x) => String(x).trim()).filter(Boolean) : []
-              }))
+              .map((s) => {
+                const skill = {
+                  name: String(s.name).trim(),
+                  role: s.role || 'skill',
+                  supports: Array.isArray(s.supports) ? s.supports.map((x) => String(x).trim()).filter(Boolean) : []
+                };
+                if (s.icon) skill.icon = String(s.icon);
+                if (Array.isArray(s.supportIcons)) skill.supportIcons = s.supportIcons.map((x) => String(x || ''));
+                if (s.weaponSet) skill.weaponSet = s.weaponSet;
+                return skill;
+              })
           : [],
         statPriorities: p.statPriorities || {
           weapon: ['phys_dmg', 'attack_speed', 'skill_level'],
@@ -94,7 +101,10 @@ function normalizeBuildSchema(raw) {
           jewellery: ['life', 'res_ele', 'phys_dmg']
         },
         passiveTargets: Array.isArray(p.passiveTargets) ? p.passiveTargets : [],
-        passiveNodes: Array.isArray(p.passiveNodes) ? p.passiveNodes : []
+        passiveNodes: Array.isArray(p.passiveNodes) ? p.passiveNodes : [],
+        ...(p.stage ? { stage: p.stage } : {}),
+        ...(Array.isArray(p.acts) ? { acts: p.acts } : {}),
+        ...(p.gear && typeof p.gear === 'object' ? { gear: p.gear } : {})
       }))
     : DEFAULT_BUILD.phases;
 
@@ -109,6 +119,8 @@ function normalizeBuildSchema(raw) {
     updatedAt: new Date().toISOString().slice(0, 10),
     phases
   };
+  if (raw.treeMode) normalized.treeMode = raw.treeMode;
+  if (raw.source) normalized.source = raw.source;
   if (Array.isArray(raw.rawBuildPassives)) normalized.rawBuildPassives = raw.rawBuildPassives;
   if (Array.isArray(raw.rawBuildSkills)) normalized.rawBuildSkills = raw.rawBuildSkills;
   if (Array.isArray(raw.rawInventorySlots)) normalized.rawInventorySlots = raw.rawInventorySlots;
@@ -126,7 +138,15 @@ function parseImportedPayload(input, meta = {}) {
     return normalizeBuildSchema(parseOfficialBuildFile(input, meta));
   }
 
-  // 2. Already structured HUD object
+  // 2. Mobalytics guide page state (captured from the page, or the page snapshot wrapping it)
+  if (typeof input === 'object' && input.state && isMobalyticsState(input.state)) {
+    return normalizeBuildSchema(parseMobalyticsState(input.state, { sourceUrl: input.url || meta.sourceUrl || '', title: input.title }));
+  }
+  if (isMobalyticsState(input)) {
+    return normalizeBuildSchema(parseMobalyticsState(input, meta));
+  }
+
+  // 3. Already structured HUD object
   if (typeof input === 'object' && Array.isArray(input.phases)) {
     return normalizeBuildSchema({ ...input, sourceUrl: input.sourceUrl || meta.sourceUrl || '' });
   }
@@ -261,6 +281,13 @@ function parseImportedPayload(input, meta = {}) {
 const MOBALYTICS_CAPTURE_SCRIPT = `(() => {
   const title = (document.querySelector('h1')?.innerText || document.title || '').trim();
   const url = window.location.href;
+
+  // Guide pages ship the whole build (variants, gems, gear, trees) as preloaded state.
+  const preloaded = window.__PRELOADED_STATE__;
+  if (preloaded && preloaded.poe2State) {
+    return { title, url, state: { poe2State: preloaded.poe2State } };
+  }
+
   const text = (document.body?.innerText || '').slice(0, 60000);
 
   // Best-effort extraction of skill gem groups from rendered DOM cards/images
