@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { normalizeText } = require('./ptbr-dict');
+const { buildItemCatalogFromTradeData } = require('./item-catalog');
 
 const USER_AGENT = 'OAuth poe2-build-hud/0.5.0 (contact: local-desktop-companion)';
 
@@ -615,6 +616,7 @@ class MarketPriceEngine {
       statsEn: null,
       statsEnAt: 0,
       itemBrToEn: {},        // normalized PT-BR name -> EN name
+      itemCatalog: null,     // { uniqueBases, uniqueEnName, uniqueBrToEn, uniqueEnToBr, baseBrToEn, baseEnToBr, itemBrToEn }
       itemsAt: 0
     };
 
@@ -888,9 +890,29 @@ class MarketPriceEngine {
     return this._statIndexEn;
   }
 
-  async ensureItemTranslationMap() {
+  getItemCatalog() {
+    if (this.state.itemCatalog && typeof this.state.itemCatalog === 'object') {
+      return this.state.itemCatalog;
+    }
+    return {
+      uniqueBases: {},
+      uniqueEnName: {},
+      uniqueBrToEn: {},
+      uniqueEnToBr: {},
+      baseBrToEn: {},
+      baseEnToBr: {},
+      itemBrToEn: this.state.itemBrToEn || {}
+    };
+  }
+
+  async ensureItemTranslationMap(force = false) {
     const now = Date.now();
-    if (Object.keys(this.state.itemBrToEn || {}).length > 50 && (now - this.state.itemsAt) < TTL_TRADE_REF_MS) {
+    const hasCatalog = Boolean(
+      this.state.itemCatalog
+      && this.state.itemCatalog.uniqueBases
+      && Object.keys(this.state.itemCatalog.uniqueBases).length > 50
+    );
+    if (!force && hasCatalog && Object.keys(this.state.itemBrToEn || {}).length > 50 && (now - this.state.itemsAt) < TTL_TRADE_REF_MS) {
       return this.state.itemBrToEn;
     }
     try {
@@ -898,25 +920,12 @@ class MarketPriceEngine {
         this._fetchJson('https://br.pathofexile.com/api/trade2/data/items'),
         this._fetchJson('https://www.pathofexile.com/api/trade2/data/items')
       ]);
-      const map = {};
       const brGroups = (brData && brData.result) || [];
       const enGroups = (enData && enData.result) || [];
-      for (const brG of brGroups) {
-        const enG = enGroups.find((g) => g.id === brG.id);
-        if (!enG || !Array.isArray(brG.entries) || !Array.isArray(enG.entries)) continue;
-        if (brG.entries.length === enG.entries.length) {
-          for (let i = 0; i < brG.entries.length; i++) {
-            const brType = brG.entries[i].type;
-            const enType = enG.entries[i].type;
-            if (brType && enType) map[normalizeText(brType)] = enType;
-            if (brG.entries[i].name && enG.entries[i].name) {
-              map[normalizeText(brG.entries[i].name)] = enG.entries[i].name;
-            }
-          }
-        }
-      }
-      if (Object.keys(map).length) {
-        this.state.itemBrToEn = map;
+      const catalog = buildItemCatalogFromTradeData(brGroups, enGroups);
+      if (Object.keys(catalog.itemBrToEn).length || Object.keys(catalog.uniqueBases).length) {
+        this.state.itemCatalog = catalog;
+        this.state.itemBrToEn = catalog.itemBrToEn;
         this.state.itemsAt = now;
         this._saveCache();
       }

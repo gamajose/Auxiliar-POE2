@@ -41,6 +41,7 @@ const els = {
   supportsStrip: document.getElementById('supportsStrip'),
   passivesStrip: document.getElementById('passivesStrip'),
   evalCard: document.getElementById('evalCard'),
+  evalBuildBanner: document.getElementById('evalBuildBanner'),
   evalIcon: document.getElementById('evalIcon'),
   ringFg: document.getElementById('ringFg'),
   scoreValue: document.getElementById('scoreValue'),
@@ -83,11 +84,50 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-function playChime(verdict) {
+function playBellTone(ctx, freq, startTime, duration = 0.42, volume = 0.11) {
+  // Fundamental + crisp metallic 2x & 3x bell harmonics ("sininho")
+  const partials = [
+    { mult: 1, gain: volume, dec: duration },
+    { mult: 2, gain: volume * 0.45, dec: duration * 0.72 },
+    { mult: 3.01, gain: volume * 0.18, dec: duration * 0.45 }
+  ];
+  for (const p of partials) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq * p.mult, startTime);
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(p.gain, startTime + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + p.dec);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(startTime);
+    osc.stop(startTime + p.dec + 0.02);
+  }
+}
+
+function playChime(verdict, buildItemMatch = null) {
   if (!state.settings.soundEnabled) return;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const now = ctx.currentTime;
+
+    // Distinct crystalline bell ("sininho") when an item belongs to the build!
+    if (buildItemMatch && (buildItemMatch.kind === 'unique' || buildItemMatch.kind === 'unique_unid')) {
+      // Iconic triumphant 3-note bell chime (C6 -> E6 -> G6 -> C7)
+      playBellTone(ctx, 1046.5, now, 0.36, 0.11);
+      playBellTone(ctx, 1318.5, now + 0.09, 0.38, 0.11);
+      playBellTone(ctx, 1567.98, now + 0.18, 0.48, 0.12);
+      playBellTone(ctx, 2093.0, now + 0.28, 0.58, 0.09);
+      return;
+    }
+    if (buildItemMatch && (buildItemMatch.kind === 'base' || buildItemMatch.kind === 'base_other_phase')) {
+      // Bright double-ding bell for exact recommended build base
+      playBellTone(ctx, 880.0, now, 0.32, 0.09);
+      playBellTone(ctx, 1174.66, now + 0.1, 0.42, 0.1);
+      return;
+    }
+
     const notes = verdict === 'JACKPOT'
       ? [587.33, 783.99, 1046.5]
       : verdict === 'MATCH'
@@ -235,12 +275,49 @@ function renderHud() {
 }
 
 function resolveEvalIcon(res) {
+  if (res.buildItemMatch && res.buildItemMatch.icon) return res.buildItemMatch.icon;
   if (res.kind === 'skill') return window.POE_ICONS.getSkillIcon(res.name);
   if (res.kind === 'support') return 'assets/icons/gem-uncut-support.webp';
   if (res.kind === 'gem') return 'assets/icons/gem-uncut-skill.webp';
   if (res.kind === 'currency') return window.POE_ICONS.getCurrencyIcon(res.name);
   if (res.kind === 'unique') return window.POE_ICONS.getUniqueIcon(res.name);
   return window.POE_ICONS.getSlotIcon(res.slotId || 'body', res.slot);
+}
+
+function formatBuildItemBanner(match) {
+  if (!match) return null;
+  const phasesTxt = Array.isArray(match.phases) && match.phases.length
+    ? match.phases.map((p) => p.label || p.short).slice(0, 2).join(', ')
+    : '';
+  const nameTxt = match.ptBrName && match.ptBrName.toLowerCase() !== String(match.name || '').toLowerCase()
+    ? `${match.name} (${match.ptBrName})`
+    : match.name;
+
+  if (match.kind === 'unique') {
+    return {
+      cls: 'unique',
+      text: `★ UNIQUE DA BUILD · ${nameTxt}${phasesTxt ? ` · ${phasesTxt}` : ''}`
+    };
+  }
+  if (match.kind === 'unique_unid') {
+    return {
+      cls: 'unique',
+      text: `★ POSSÍVEL UNIQUE DA BUILD: ${nameTxt} — IDENTIFIQUE!${phasesTxt ? ` (${phasesTxt})` : ''}`
+    };
+  }
+  if (match.kind === 'base') {
+    return {
+      cls: 'base',
+      text: `★ ITEM DO SET ATUAL · ${nameTxt}`
+    };
+  }
+  if (match.kind === 'base_other_phase') {
+    return {
+      cls: 'base',
+      text: `★ BASE DA BUILD · ${nameTxt}${phasesTxt ? ` (${phasesTxt})` : ''}`
+    };
+  }
+  return null;
 }
 
 function scheduleEvalAutoHide(ms = 9500) {
@@ -262,7 +339,16 @@ function showEvaluation(res) {
     renderHud();
   }
 
-  els.evalCard.className = `eval-card verdict-${res.verdict}`;
+  const bm = res.buildItemMatch || null;
+  const banner = formatBuildItemBanner(bm);
+  els.evalCard.className = `eval-card verdict-${res.verdict}${banner ? ` build-hit-${banner.cls}` : ''}`;
+  if (banner) {
+    els.evalBuildBanner.textContent = banner.text;
+    els.evalBuildBanner.className = `eval-build-banner ${banner.cls}`;
+  } else {
+    els.evalBuildBanner.className = 'eval-build-banner hidden';
+    els.evalBuildBanner.textContent = '';
+  }
   els.evalIcon.src = resolveEvalIcon(res);
   els.evalName.textContent = res.name || '--';
   els.evalSlot.textContent = res.slot || '';
@@ -308,8 +394,8 @@ function showEvaluation(res) {
   els.evalMarketIcon.src = 'assets/icons/currency-exalted.webp';
   els.evalMarketText.innerHTML = '<span class="m-dim">Ctrl+D</span>';
 
-  playChime(res.verdict);
-  scheduleEvalAutoHide(9500);
+  playChime(res.verdict, res.buildItemMatch || null);
+  scheduleEvalAutoHide(res.buildItemMatch ? 13000 : 9500);
 }
 
 function showMarketLoading(info) {

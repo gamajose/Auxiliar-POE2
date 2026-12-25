@@ -84,7 +84,7 @@
           <div class="set-summary-left">
             <div class="set-score-pill">
               <span class="set-score-label">MEU SET</span>
-              <strong id="setVerifiedCount">0 / 10</strong>
+              <strong id="setVerifiedCount">0 / 11</strong>
               <span id="setAvgScore" class="pill pill-dim">--</span>
             </div>
           </div>
@@ -340,15 +340,20 @@
           </div>
         </div>
 
-        <div class="panel">
+        <div class="panel grow">
           <div class="panel-head">
-            <span>REGRAS ATIVAS NO FILTRO</span>
+            <span>ALERTAS DE DROP NO CHÃO (SININHO + FEIXE DE LUZ + MINIMAPA)</span>
             <div class="row-tight">
+              <label class="toggle-chip" title="Regenerar POE2_BuildHud.filter automaticamente ao trocar etapa ou build">
+                <input id="filterAutoSyncToggle" type="checkbox" />
+                <span>Auto-sync</span>
+              </label>
+              <button id="btnTestBell" class="btn btn-cyan btn-sm" title="Ouvir o som de sininho usado para itens da build">Testar Sininho</button>
               <button id="btnOpenFilterDir" class="btn btn-ghost">Pasta</button>
               <button id="btnGenerateFilter" class="btn btn-em">Gerar Filtro</button>
             </div>
           </div>
-          <div id="filterPreview" class="pill-cloud"></div>
+          <div id="filterPreview" class="filter-rules-wrap"></div>
           <div id="filterStatus" class="status-line"></div>
         </div>
       </section>

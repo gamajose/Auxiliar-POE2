@@ -1,7 +1,8 @@
 'use strict';
 
 const PAPERDOLL_SLOTS = [
-  { id: 'weapon', tall: true },
+  { id: 'weapon', tall: false },
+  { id: 'offhand', tall: false },
   { id: 'helmet', tall: false },
   { id: 'amulet', tall: false },
   { id: 'body', tall: true },
@@ -32,8 +33,9 @@ const ROLE_LABELS = {
 const appState = {
   builds: [],
   build: null,
+  buildGearTargets: null,
   live: null,
-  settings: { phaseOverride: 'auto', marketAutoCheck: true, marketStatus: 'available', marketLeague: '' },
+  settings: { phaseOverride: 'auto', marketAutoCheck: true, marketStatus: 'available', marketLeague: '', autoSyncFilter: false },
   equippedGear: {},
   marketHistory: [],
   marketMeta: null,
@@ -83,14 +85,70 @@ function getActivePhase() {
   return appState.build.phases.find((p) => lv >= p.minLevel && lv <= p.maxLevel) || appState.build.phases[appState.build.phases.length - 1];
 }
 
+function playTestBell() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const now = ctx.currentTime;
+    const notes = [1046.5, 1318.5, 1567.98, 2093.0];
+    notes.forEach((freq, i) => {
+      const start = now + i * 0.09;
+      [1, 2, 3.01].forEach((mult, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * mult, start);
+        const vol = idx === 0 ? 0.11 : idx === 1 ? 0.05 : 0.02;
+        const dur = idx === 0 ? 0.45 : idx === 1 ? 0.32 : 0.2;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(vol, start + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur + 0.02);
+      });
+    });
+  } catch (_) {}
+}
+
+function findUniqueTarget(name) {
+  const targets = appState.buildGearTargets;
+  if (!targets || !Array.isArray(targets.allUniques) || !name) return null;
+  const low = String(name).toLowerCase();
+  return targets.allUniques.find((u) => String(u.name || '').toLowerCase() === low) || null;
+}
+
+function findBaseTarget(name) {
+  const targets = appState.buildGearTargets;
+  if (!targets || !Array.isArray(targets.allBases) || !name) return null;
+  const low = String(name).toLowerCase();
+  return targets.allBases.find((b) => String(b.name || '').toLowerCase() === low || String(b.filterBase || '').toLowerCase() === low) || null;
+}
+
 function getSlotRecommendedUniques(phase, slotId) {
+  const targets = appState.buildGearTargets;
+  if (targets && Array.isArray(targets.allUniques) && targets.allUniques.length) {
+    const matched = targets.allUniques.filter((u) => {
+      if (u.slotId) {
+        if ((u.slotId === 'ring1' || u.slotId === 'ring2') && (slotId === 'ring1' || slotId === 'ring2')) return true;
+        return u.slotId === slotId;
+      }
+      const mapped = UNIQUE_SLOT_HINT[String(u.name).toLowerCase()];
+      if (!mapped) return false;
+      if (mapped === 'ring1' && (slotId === 'ring1' || slotId === 'ring2')) return true;
+      return mapped === slotId;
+    });
+    if (matched.length) return matched;
+  }
   if (!phase || !Array.isArray(phase.uniques)) return [];
-  return phase.uniques.filter((u) => {
-    const mapped = UNIQUE_SLOT_HINT[String(u).toLowerCase()];
-    if (!mapped) return false;
-    if (mapped === 'ring1' && (slotId === 'ring1' || slotId === 'ring2')) return true;
-    return mapped === slotId;
-  });
+  return phase.uniques
+    .filter((u) => {
+      const mapped = UNIQUE_SLOT_HINT[String(u).toLowerCase()];
+      if (!mapped) return false;
+      if (mapped === 'ring1' && (slotId === 'ring1' || slotId === 'ring2')) return true;
+      return mapped === slotId;
+    })
+    .map((u) => ({ name: u, ptBrName: '', primaryBase: '', primaryBasePtBr: '', icon: '', inActivePhase: true, phases: [] }));
 }
 
 function renderPaperdoll(phase) {
@@ -109,28 +167,44 @@ function renderPaperdoll(phase) {
       scoreSum += Number(eq.score) || 0;
     }
 
+    const guide = (phase && phase.gear && phase.gear[s.id]) || null;
+    const guideUnique = guide && guide.unique;
+    const uMeta = guideUnique ? findUniqueTarget(guide.name) : null;
+    const bMeta = (guide && !guideUnique) ? findBaseTarget(guide.name) : null;
+
     const slotEl = document.createElement('button');
     slotEl.type = 'button';
     const verdictCls = eq ? `verdict-${eq.verdict}` : 'empty';
     const selCls = appState.selectedSlot === s.id ? 'selected' : '';
     const tallCls = s.tall ? 'slot-tall' : '';
-    slotEl.className = `gear-slot area-${s.id} ${verdictCls} ${selCls} ${tallCls}`;
+    const guideUniqCls = guideUnique ? 'has-guide-unique' : '';
+    slotEl.className = `gear-slot area-${s.id} ${verdictCls} ${selCls} ${tallCls} ${guideUniqCls}`;
 
-    // Determine real PoE 2 icon (unique art if matched unique, bow art if bow, otherwise slot art)
+    // Determine real PoE 2 icon (Mobalytics guide icon when empty or unique matched)
     let iconSrc = window.POE_ICONS.getSlotIcon(s.id, eq ? eq.slot : (phase && phase.weaponClasses && phase.weaponClasses[0]));
     if (eq && eq.rarity === 'Unique' && eq.verdict === 'MATCH') {
-      iconSrc = window.POE_ICONS.getUniqueIcon(eq.name);
+      iconSrc = (guide && guide.icon) || window.POE_ICONS.getUniqueIcon(eq.name);
+    } else if (!eq && guide && guide.icon) {
+      iconSrc = guide.icon;
     }
 
-    const guide = (phase && phase.gear && phase.gear[s.id]) || null;
-    if (!eq && guide && guide.icon) iconSrc = guide.icon;
+    const badgeText = eq ? `${eq.score}%` : (guideUnique ? 'UNIQUE' : (guide ? 'SET' : 'Ctrl+C'));
+    const badgeCls = eq ? eq.verdict : (guideUnique ? 'UNIQUE' : 'EMPTY');
 
-    const badgeText = eq ? `${eq.score}%` : 'Ctrl+C';
-    const badgeCls = eq ? eq.verdict : 'EMPTY';
+    const guideTooltip = guide
+      ? (guideUnique
+        ? `${guide.name}${uMeta && uMeta.ptBrName ? ` (${uMeta.ptBrName})` : ''}${uMeta && uMeta.primaryBase ? ` · Base: ${uMeta.primaryBase}${uMeta.primaryBasePtBr ? ` / ${uMeta.primaryBasePtBr}` : ''}` : ''}`
+        : `${guide.name}${bMeta && bMeta.ptBrName ? ` (${bMeta.ptBrName})` : ''}`)
+      : meta.label;
+
+    const targetHtml = guide
+      ? `<div class="gear-slot-target ${guideUnique ? 'is-unique' : ''}" title="Build: ${escapeHtml(guideTooltip)}">${guideUnique ? '★ ' : ''}${escapeHtml(guide.name)}</div>`
+      : '';
+
     const subName = eq
       ? eq.name
       : guide
-        ? guide.name
+        ? (uMeta && uMeta.ptBrName ? uMeta.ptBrName : (bMeta && bMeta.ptBrName ? bMeta.ptBrName : meta.label))
         : (s.id === 'weapon' && phase ? (phase.weaponClasses || []).join(' / ') : meta.label);
 
     // Mini stat icon dots (green = has stat, red = missing stat, gray = target)
@@ -160,6 +234,7 @@ function renderPaperdoll(phase) {
       <div class="gear-slot-art">
         <img src="${iconSrc}" alt="${escapeHtml(meta.label)}" />
       </div>
+      ${targetHtml}
       <div class="gear-slot-name" title="${escapeHtml(subName)}">${escapeHtml(subName)}</div>
       <div class="gear-slot-dots">${dotsHtml}</div>
     `;
@@ -185,14 +260,23 @@ function renderPaperdoll(phase) {
     avgEl.className = 'pill pill-dim';
   }
 
-  // Uniques bar for active phase
+  // Uniques bar: shows active set uniques + all other build uniques with PT-BR & BaseType
   const ub = $('uniquesBar');
-  const uniques = (phase && phase.uniques) || [];
-  if (uniques.length) {
+  const targets = appState.buildGearTargets;
+  const allUniques = (targets && Array.isArray(targets.allUniques) && targets.allUniques.length)
+    ? [...targets.activeUniques, ...targets.otherUniques]
+    : ((phase && phase.uniques) || []).map((u) => ({ name: u, ptBrName: '', primaryBase: '', primaryBasePtBr: '', icon: '', inActivePhase: true, phases: [] }));
+
+  if (allUniques.length) {
     ub.classList.remove('hidden');
-    ub.innerHTML = `<span class="insp-section-title" style="margin-right:4px">UNIQUES (PREÇO):</span>` + uniques.map((u) => {
-      const ico = window.POE_ICONS.getUniqueIcon(u);
-      return `<button type="button" class="unique-chip clickable" data-bar-unique="${escapeHtml(u)}" title="Ver quanto custa comprar ${escapeHtml(u)} no mercado"><img src="${ico}" alt="" /><span>${escapeHtml(u)}</span></button>`;
+    ub.innerHTML = `<span class="insp-section-title" style="margin-right:4px">UNIQUES DA BUILD:</span>` + allUniques.map((u) => {
+      const ico = u.icon || window.POE_ICONS.getUniqueIcon(u.name);
+      const ptPart = u.ptBrName && u.ptBrName.toLowerCase() !== u.name.toLowerCase() ? ` (${u.ptBrName})` : '';
+      const phaseBadge = !u.inActivePhase && u.phases && u.phases[0]
+        ? `<span class="unique-phase-tag">${escapeHtml(u.phases[0].short)}</span>`
+        : '';
+      const title = `${u.name}${ptPart}${u.primaryBase ? ` · Base no chão: ${u.primaryBase}${u.primaryBasePtBr ? ` (${u.primaryBasePtBr})` : ''}` : ''} — Clique para ver preço`;
+      return `<button type="button" class="unique-chip clickable ${u.inActivePhase ? 'active-phase' : 'other-phase'}" data-bar-unique="${escapeHtml(u.name)}" title="${escapeHtml(title)}"><img src="${escapeHtml(ico)}" alt="" /><span>${escapeHtml(u.name)}</span>${phaseBadge}</button>`;
     }).join('');
     ub.querySelectorAll('[data-bar-unique]').forEach((btn) => {
       btn.addEventListener('click', () => openBuySimulatorForUnique(btn.dataset.barUnique));
@@ -222,19 +306,36 @@ function renderSlotInspector(phase) {
   const guide = (phase && phase.gear && phase.gear[slotId]) || null;
   if (!eq && guide && guide.icon) iconSrc = guide.icon;
 
-  const headerTitle = eq ? eq.name : meta.label;
+  const uMeta = guide && guide.unique ? findUniqueTarget(guide.name) : null;
+  const bMeta = guide && !guide.unique ? findBaseTarget(guide.name) : null;
+
+  const headerTitle = eq ? eq.name : (guide ? guide.name : meta.label);
   const headerSub = eq
     ? `${eq.baseType || eq.slot || meta.label}${eq.itemLevel ? ` · iLv ${eq.itemLevel}` : ''} · ${eq.rarity || ''}`
-    : (slotId === 'weapon' && phase ? (phase.weaponClasses || []).join(' / ') : '');
+    : (guide
+      ? (guide.unique
+        ? `${uMeta && uMeta.ptBrName ? `${uMeta.ptBrName} · ` : ''}UNIQUE${uMeta && uMeta.primaryBase ? ` · Base: ${uMeta.primaryBase}` : ''}`
+        : `${bMeta && bMeta.ptBrName ? `${bMeta.ptBrName} · ` : ''}${meta.label}`)
+      : (slotId === 'weapon' && phase ? (phase.weaponClasses || []).join(' / ') : ''));
+
+  const guidePtLine = guide
+    ? (guide.unique
+      ? [
+          uMeta && uMeta.ptBrName && uMeta.ptBrName.toLowerCase() !== guide.name.toLowerCase() ? `PT-BR: ${uMeta.ptBrName}` : '',
+          uMeta && uMeta.primaryBase ? `Base no chão: ${uMeta.primaryBase}${uMeta.primaryBasePtBr ? ` (${uMeta.primaryBasePtBr})` : ''}` : ''
+        ].filter(Boolean).join(' · ')
+      : (bMeta && bMeta.ptBrName && bMeta.ptBrName.toLowerCase() !== guide.name.toLowerCase() ? `PT-BR: ${bMeta.ptBrName}` : ''))
+    : '';
 
   const guideHtml = guide
     ? `<div class="guide-item ${guide.unique ? 'unique' : ''}">
          ${guide.icon ? `<img src="${escapeHtml(guide.icon)}" alt="" />` : ''}
          <div class="guide-item-body">
            <div class="guide-item-head">
-             <span class="pill pill-gold">GUIA · ${escapeHtml(phase.short)}</span>
+             <span class="pill ${guide.unique ? 'pill-unique' : 'pill-gold'}">${guide.unique ? '★ UNIQUE' : `SET · ${escapeHtml(phase.short)}`}</span>
              <span class="guide-item-name">${escapeHtml(guide.name)}</span>
            </div>
+           ${guidePtLine ? `<div class="guide-item-sub">${escapeHtml(guidePtLine)}</div>` : ''}
            ${(guide.mods || []).map((m) => `<div class="guide-item-mod">${escapeHtml(m)}</div>`).join('')}
          </div>
        </div>`
@@ -280,9 +381,15 @@ function renderSlotInspector(phase) {
   const slotUniques = getSlotRecommendedUniques(phase, slotId);
   const slotUniquesHtml = slotUniques.length
     ? `<div>
-         <div class="insp-section-title" style="margin-bottom:6px">UNIQUE RECOMENDADO PARA ${meta.label.toUpperCase()} (CLIQUE P/ VER PREÇO)</div>
+         <div class="insp-section-title" style="margin-bottom:6px">UNIQUES DA BUILD PARA ${meta.label.toUpperCase()} (CLIQUE P/ VER PREÇO)</div>
          <div class="pill-cloud">
-           ${slotUniques.map((u) => `<button type="button" class="unique-chip clickable" data-buy-unique="${escapeHtml(u)}" title="Ver quanto custa comprar ${escapeHtml(u)} no mercado"><img src="${window.POE_ICONS.getUniqueIcon(u)}" alt="" /><span>${escapeHtml(u)}</span></button>`).join('')}
+           ${slotUniques.map((u) => {
+             const ico = u.icon || window.POE_ICONS.getUniqueIcon(u.name);
+             const ptTxt = u.ptBrName && u.ptBrName.toLowerCase() !== u.name.toLowerCase() ? ` (${u.ptBrName})` : '';
+             const phTag = !u.inActivePhase && u.phases && u.phases[0] ? ` <span class="unique-phase-tag">${escapeHtml(u.phases[0].short)}</span>` : '';
+             const tip = `${u.name}${ptTxt}${u.primaryBase ? ` · Base: ${u.primaryBase}${u.primaryBasePtBr ? ` (${u.primaryBasePtBr})` : ''}` : ''}`;
+             return `<button type="button" class="unique-chip clickable ${u.inActivePhase ? 'active-phase' : 'other-phase'}" data-buy-unique="${escapeHtml(u.name)}" title="${escapeHtml(tip)}"><img src="${escapeHtml(ico)}" alt="" /><span>${escapeHtml(u.name)}${escapeHtml(ptTxt)}</span>${phTag}</button>`;
+           }).join('')}
          </div>
        </div>`
     : '';
@@ -347,7 +454,11 @@ function renderSlotInspector(phase) {
   const btnBuyUp = $('btnInspBuyUpgrade');
   if (btnBuyUp) {
     btnBuyUp.addEventListener('click', () => {
-      openBuySimulatorForSlot(slotId);
+      if (guide && guide.unique && guide.name) {
+        openBuySimulatorForUnique(guide.name);
+      } else {
+        openBuySimulatorForSlot(slotId);
+      }
     });
   }
 
@@ -473,32 +584,71 @@ function renderAll() {
     tpm.appendChild(card);
   }
 
-  // Tab 4: Filter tab info (with real PoE 2 icons)
+  // Tab 4: Filter tab info (shows exact Build Uniques & Set Bases that trigger bell + light beam on drop)
   $('filterBase').textContent = (appState.filterInfo && appState.filterInfo.baseName) || 'Auto';
   $('filterPhase').textContent = phase ? `${phase.short} (${phase.label})` : '--';
+  const autoSyncEl = $('filterAutoSyncToggle');
+  if (autoSyncEl) autoSyncEl.checked = Boolean(appState.settings.autoSyncFilter);
+
   const fp = $('filterPreview');
   fp.innerHTML = '';
   if (phase) {
-    const chips = [
-      ...(phase.weaponClasses || []).map((w) => ({
-        t: w,
-        c: 'pill-em',
-        ico: /bow/i.test(w) ? 'assets/icons/slot-bow.webp' : 'assets/icons/slot-weapon.webp'
-      })),
-      ...(phase.uniques || []).map((u) => ({
-        t: u,
-        c: 'pill-purple',
-        ico: window.POE_ICONS.getUniqueIcon(u)
-      })),
-      { t: 'Uncut Skill/Support Gems', c: 'pill-cyan', ico: 'assets/icons/gem-uncut-skill.webp' },
-      { t: 'Rare Armour & Jewellery', c: 'pill-gold', ico: 'assets/icons/slot-body.webp' }
-    ];
-    for (const ch of chips) {
-      const sp = document.createElement('span');
-      sp.className = `pill ${ch.c}`;
-      sp.innerHTML = `<img src="${ch.ico}" alt="" /><span>${escapeHtml(ch.t)}</span>`;
-      fp.appendChild(sp);
-    }
+    const targets = appState.buildGearTargets;
+    const allUniq = (targets && targets.allUniques) || [];
+    const setWeapons = (targets && targets.activeWeapons) || [];
+    const setGear = (targets && targets.activeArmourJewellery) || [];
+
+    const uniqueGroupHtml = allUniq.length
+      ? `<div class="filter-rule-group">
+           <div class="filter-rule-head">
+             <span class="pill pill-unique">★ UNIQUES DA BUILD (${allUniq.length})</span>
+             <span class="filter-rule-desc">Sininho máximo + Feixe Laranja/Roxo + Estrela no Minimapa</span>
+           </div>
+           <div class="pill-cloud">
+             ${allUniq.map((u) => {
+               const ico = u.icon || window.POE_ICONS.getUniqueIcon(u.name);
+               const ptPart = u.ptBrName && u.ptBrName.toLowerCase() !== u.name.toLowerCase() ? ` (${u.ptBrName})` : '';
+               const basePart = u.primaryBase ? ` → ${u.primaryBase}` : '';
+               const phTag = !u.inActivePhase && u.phases && u.phases[0] ? ` · ${u.phases[0].short}` : '';
+               return `<span class="pill ${u.inActivePhase ? 'pill-unique' : 'pill-purple'}" title="Base no filtro: ${escapeHtml((u.filterBases || []).join(', ') || 'Classe')}"><img src="${escapeHtml(ico)}" alt="" /><span>${escapeHtml(u.name + ptPart + basePart + phTag)}</span></span>`;
+             }).join('')}
+           </div>
+         </div>`
+      : '';
+
+    const setItems = [...setWeapons, ...setGear];
+    const setGroupHtml = setItems.length
+      ? `<div class="filter-rule-group">
+           <div class="filter-rule-head">
+             <span class="pill pill-em">★ EQUIPAMENTOS DO SET (${escapeHtml(phase.label)})</span>
+             <span class="filter-rule-desc">Sininho + Feixe Verde (Armas) / Ciano (Armaduras e Joias)</span>
+           </div>
+           <div class="pill-cloud">
+             ${setItems.map((it) => {
+               const ico = it.icon || window.POE_ICONS.getSlotIcon(it.slotId, it.itemClass);
+               const ptPart = it.ptBrName && it.ptBrName.toLowerCase() !== it.filterBase.toLowerCase() ? ` (${it.ptBrName})` : '';
+               const cls = (it.slotId === 'weapon' || it.slotId === 'offhand') ? 'pill-em' : 'pill-gold';
+               return `<span class="pill ${cls}" title="Slot: ${escapeHtml(it.slotId)} · Filtro: BaseType &quot;${escapeHtml(it.filterBase)}&quot;"><img src="${escapeHtml(ico)}" alt="" /><span>${escapeHtml(it.name + ptPart)}</span></span>`;
+             }).join('')}
+           </div>
+         </div>`
+      : '';
+
+    const fallbackGroupHtml = `
+      <div class="filter-rule-group">
+        <div class="filter-rule-head">
+          <span class="pill pill-cyan">CLASSES &amp; GEMAS DA ETAPA</span>
+          <span class="filter-rule-desc">Fallback de armas da build, raros e gemas brutas</span>
+        </div>
+        <div class="pill-cloud">
+          ${(phase.weaponClasses || []).map((w) => `<span class="pill pill-em"><img src="${/bow/i.test(w) ? 'assets/icons/slot-bow.webp' : 'assets/icons/slot-weapon.webp'}" alt="" /><span>${escapeHtml(w)}</span></span>`).join('')}
+          <span class="pill pill-cyan"><img src="assets/icons/gem-uncut-skill.webp" alt="" /><span>Uncut Skill/Support/Spirit Gems</span></span>
+          <span class="pill pill-gold"><img src="assets/icons/slot-body.webp" alt="" /><span>Rare Armour &amp; Jewellery</span></span>
+        </div>
+      </div>
+    `;
+
+    fp.innerHTML = `${uniqueGroupHtml}${setGroupHtml}${fallbackGroupHtml}`;
   }
 
   // Tab 6: Live tab info
@@ -1001,6 +1151,10 @@ async function runFilterSync() {
 $('btnQuickFilter').addEventListener('click', runFilterSync);
 $('btnGenerateFilter').addEventListener('click', runFilterSync);
 $('btnOpenFilterDir').addEventListener('click', () => window.poeHud.openFilterDir());
+$('btnTestBell').addEventListener('click', playTestBell);
+$('filterAutoSyncToggle').addEventListener('change', (e) => {
+  window.poeHud.updateSettings({ autoSyncFilter: e.target.checked });
+});
 
 async function runPlannerSync() {
   const res = await window.poeHud.syncPlanner();
@@ -1084,6 +1238,7 @@ $('btnPickLog').addEventListener('click', () => window.poeHud.pickLogFile());
 window.poeHud.onState((payload) => {
   if (payload.builds) appState.builds = payload.builds;
   if (payload.build) appState.build = payload.build;
+  if ('buildGearTargets' in payload) appState.buildGearTargets = payload.buildGearTargets;
   if ('activePhaseId' in payload) appState.activePhaseId = payload.activePhaseId;
   if (payload.live) appState.live = payload.live;
   if (payload.settings) appState.settings = payload.settings;
@@ -1148,6 +1303,7 @@ window.poeHud.onHubSwitchTab((tabId) => {
 window.poeHud.getInitialState().then((payload) => {
   appState.builds = payload.builds;
   appState.build = payload.build;
+  appState.buildGearTargets = payload.buildGearTargets || null;
   appState.activePhaseId = payload.activePhaseId || null;
   appState.live = payload.live;
   appState.settings = payload.settings;

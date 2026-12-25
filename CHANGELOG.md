@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0] - 2026-12-25
+
+### Added
+- **Catálogo bilíngue EN ↔ PT-BR de itens e Uniques** (`src/core/item-catalog.js` + `src/core/market-price.js`): indexa todos os 528 Uniques e mais de 3.500 bases da API oficial do Trade 2 (`www.pathofexile.com` e `br.pathofexile.com`) com mapeamento exato `Unique → BaseType` (ex.: `Goldrim` / `Aro de Ouro` → `Felt Cap` / `Gorro de Feltro`) e fallback offline embutido.
+- **Alertas exatos de drop no chão no filtro (`POE2_BuildHud.filter`)** (`src/core/filter-generator.js`): gera regras dedicadas por `BaseType` para todos os **Uniques da build** (som `PlayAlertSound 6` + feixe vertical laranja/roxo `PlayEffect` + estrela grande no minimapa `MinimapIcon 0 Star`) e para todas as **bases recomendadas do set atual** (armas/aljavas com feixe verde + estrela, armaduras/joias com feixe ciano + diamante), além de opção **Auto-sync** para atualizar o filtro automaticamente ao trocar de etapa ou build.
+- **Reconhecimento automático + Sininho (`Ctrl+C` / `Ctrl+D`)** (`src/core/item-evaluator.js`, `overlay.*`, `price-popup.*`): reconhece Uniques da build em **PT-BR e EN** (inclusive **Uniques ainda Não Identificados** pela base no chão, avisando `★ POSSÍVEL UNIQUE DA BUILD: Goldrim — IDENTIFIQUE!`) e bases recomendadas do set (`Shortbow`, `Crone Knife`, `Brimmed Helm`, etc.), exibindo banner destacado no HUD e no Popup de Price Check e tocando um **sininho cristalino** diferenciado.
+- **Equipamentos do Mobalytics sempre visíveis no Hub (`Meu Set` & `Filtro`)**: adicionado slot `Secundária` (`offhand`) ao paperdoll (11 slots), exibindo sempre o nome do item da build (com destaque laranja `★` para Uniques) mesmo quando já há item equipado copiado, tradução PT-BR + base no chão no inspetor, barra completa de todos os Uniques da build (com botão de preço) e botão **Testar Sininho** na aba Filtro.
+
+### Fixed
+- Captura de Uniques em slots extras (`set2`, `flask2`, `charm1..3`) no importador do Mobalytics (`src/core/mobalytics-variants.js`).
+- Sanitização de quebras de linha no cabeçalho comentado do `POE2_BuildHud.filter`.
+
 ## [0.6.0] - 2026-12-19
 
 ### Added

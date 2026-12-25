@@ -9,6 +9,9 @@ const { selectActivePhase } = require('../src/core/phase-selector');
 const { parseZoneAct } = require('../src/core/ptbr-dict');
 const { parseLogLine } = require('../src/core/client-watcher');
 const { buildPlannerPayload, computePassiveProgress } = require('../src/core/build-planner');
+const { buildItemCatalogFromTradeData, resolveUniqueInfo, collectBuildGearTargets } = require('../src/core/item-catalog');
+const { buildRulesBlock } = require('../src/core/filter-generator');
+const { evaluateClipboardItem } = require('../src/core/item-evaluator');
 
 // Minimal shape of the `__PRELOADED_STATE__` a Mobalytics PoE 2 guide page ships.
 function variant(id, gems, passives, gear = {}) {
@@ -171,4 +174,141 @@ test('per-phase trees: progress uses the active step and .build merges repeated 
   assert.ok(!payload.skills.some((s) => /Twink/.test(s.additional_text || '')));
   // Guide gear becomes inventory hints, uniques by name.
   assert.ok(payload.inventory_slots.some((s) => s.unique_name === 'Plaguefinger'));
+});
+
+test('item-catalog pairs Trade 2 EN/PT-BR uniques and anchor-aligns base items', () => {
+  const enGroups = [
+    {
+      id: 'armour',
+      entries: [
+        { type: 'Felt Cap' },
+        { type: 'Runeforged Felt Cap' },
+        { type: 'Extra Unreleased Base' },
+        { type: 'Leather Vest' },
+        { type: 'Felt Cap', name: 'Goldrim', flags: { unique: true } },
+        { type: 'Leather Vest', name: 'The Wanderer', flags: { unique: true } }
+      ]
+    }
+  ];
+  const brGroups = [
+    {
+      id: 'armour',
+      entries: [
+        { type: 'Gorro de Feltro' },
+        { type: 'Gorro de Feltro Runiforjado' },
+        { type: 'Colete de Couro' },
+        { type: 'Gorro de Feltro', name: 'Aro de Ouro', flags: { unique: true } },
+        { type: 'Colete de Couro', name: 'O Andarilho', flags: { unique: true } }
+      ]
+    }
+  ];
+
+  const cat = buildItemCatalogFromTradeData(brGroups, enGroups);
+  assert.equal(cat.uniqueBrToEn['aro de ouro'], 'Goldrim');
+  assert.equal(cat.uniqueEnToBr['goldrim'], 'Aro de Ouro');
+  assert.deepEqual(cat.uniqueBases['goldrim'], ['Felt Cap']);
+  assert.equal(cat.baseBrToEn['colete de couro'], 'Leather Vest');
+
+  const info = resolveUniqueInfo('Goldrim', cat);
+  assert.equal(info.primaryBase, 'Felt Cap');
+  assert.equal(info.ptBrName, 'Aro de Ouro');
+  assert.equal(info.primaryBasePtBr, 'Gorro de Feltro');
+});
+
+test('filter-generator emits exact BaseType alerts for build uniques and set gear', () => {
+  const b = parseMobalyticsState(FIXTURE);
+  // Add Twink gear with Goldrim + Shortbow + Primed Quiver
+  const twink = b.phases.find((p) => p.id === 'v-twink');
+  twink.uniques = ['Goldrim', 'The Wanderer'];
+  twink.weaponClasses = ['Bows'];
+  twink.gear = {
+    weapon: { name: 'Shortbow', unique: false, itemClass: 'bow', icon: '', mods: [] },
+    offhand: { name: 'Primed Quiver', unique: false, itemClass: 'quiver', icon: '', mods: [] },
+    helmet: { name: 'Goldrim', unique: true, itemClass: 'helmet', icon: '', mods: [] },
+    body: { name: 'The Wanderer', unique: true, itemClass: 'body-armour', icon: '', mods: [] },
+    amulet: { name: 'Bloodstone Amulet', unique: false, itemClass: 'amulet', icon: '', mods: [] }
+  };
+
+  const targets = collectBuildGearTargets(b, twink);
+  assert.equal(targets.activeUniques.length, 2);
+  assert.ok(targets.otherUniques.some((u) => u.name === 'Plaguefinger'));
+  assert.ok(targets.activeWeapons.some((w) => w.filterBase === 'Shortbow'));
+
+  const { rulesText, summary } = buildRulesBlock(b, 5, twink);
+  assert.ok(rulesText.includes('BaseType "Felt Cap" "Leather Vest"'), 'active uniques use exact BaseTypes');
+  assert.ok(rulesText.includes('PlayAlertSound 6 300'));
+  assert.ok(rulesText.includes('PlayEffect Orange'));
+  assert.ok(rulesText.includes('BaseType "Gauze Wraps"'), 'other phase unique Plaguefinger highlighted');
+  assert.ok(rulesText.includes('BaseType "Shortbow" "Primed Quiver"'), 'exact set weapons highlighted');
+  assert.ok(rulesText.includes('BaseType "Bloodstone Amulet"'), 'exact set armour/jewellery highlighted');
+  assert.deepEqual(summary.buildWeaponBases, ['Shortbow', 'Primed Quiver']);
+});
+
+test('evaluateClipboardItem recognizes PT-BR identified/unidentified build uniques and recommended set bases', () => {
+  const b = parseMobalyticsState(FIXTURE);
+  const twink = b.phases.find((p) => p.id === 'v-twink');
+  twink.uniques = ['Goldrim', 'Plaguefinger'];
+  twink.weaponClasses = ['Bows'];
+  twink.gear = {
+    weapon: { name: 'Shortbow', unique: false, itemClass: 'bow', icon: '', mods: [] },
+    helmet: { name: 'Goldrim', unique: true, itemClass: 'helmet', icon: '', mods: [] },
+    gloves: { name: 'Plaguefinger', unique: true, itemClass: 'gloves', icon: '', mods: [] }
+  };
+
+  // 1. PT-BR Identified Goldrim ("Aro de Ouro")
+  const ptGoldrim = [
+    'Classe do Item: Elmos',
+    'Raridade: Único',
+    'Aro de Ouro',
+    'Gorro de Feltro',
+    '--------',
+    'Nível do Item: 12',
+    '--------',
+    '+35% a todas as resistências elementais'
+  ].join('\n');
+
+  const resUniq = evaluateClipboardItem(ptGoldrim, b, 10, twink);
+  assert.equal(resUniq.verdict, 'MATCH');
+  assert.equal(resUniq.score, 100);
+  assert.equal(resUniq.kind, 'unique');
+  assert.equal(resUniq.buildItemMatch.kind, 'unique');
+  assert.equal(resUniq.buildItemMatch.name, 'Goldrim');
+
+  // 2. PT-BR Unidentified Felt Cap Unique -> detected as potential Goldrim!
+  const ptUnidGoldrim = [
+    'Classe do Item: Elmos',
+    'Raridade: Único',
+    'Gorro de Feltro',
+    '--------',
+    'Nível do Item: 12',
+    '--------',
+    'Não Identificado'
+  ].join('\n');
+
+  const resUnid = evaluateClipboardItem(ptUnidGoldrim, b, 10, twink);
+  assert.equal(resUnid.verdict, 'MATCH');
+  assert.equal(resUnid.badge, 'UNIQUE DA BUILD?');
+  assert.equal(resUnid.buildItemMatch.kind, 'unique_unid');
+  assert.equal(resUnid.buildItemMatch.name, 'Goldrim');
+
+  // 3. PT-BR Shortbow ("Arco Curto") matches Twink set base even while in Act 1 (Daggers)
+  const a1 = b.phases.find((p) => p.short === 'A1');
+  const ptShortbow = [
+    'Classe do Item: Arcos',
+    'Raridade: Mágico',
+    'Arco Curto Veloz',
+    '--------',
+    'Nível do Item: 5',
+    '--------',
+    '8% de aumento na Velocidade de Ataque'
+  ].join('\n');
+
+  const resBowTwink = evaluateClipboardItem(ptShortbow, b, 5, twink);
+  assert.equal(resBowTwink.buildItemMatch.kind, 'base');
+  assert.equal(resBowTwink.buildItemMatch.name, 'Shortbow');
+
+  const resBowInA1 = evaluateClipboardItem(ptShortbow, b, 5, a1);
+  assert.equal(resBowInA1.verdict, 'FUTURE');
+  assert.equal(resBowInA1.buildItemMatch.kind, 'base_other_phase');
+  assert.equal(resBowInA1.buildItemMatch.name, 'Shortbow');
 });

@@ -152,24 +152,48 @@ function mapGear(equipment) {
   const gear = {};
   const weaponClasses = [];
   const uniques = [];
+  const addUnique = (name) => {
+    if (name && !uniques.includes(name)) uniques.push(name);
+  };
+
   for (const [mobaSlot, slotId] of Object.entries(GEAR_SLOT_MAP)) {
-    let entry = equipment && equipment[mobaSlot];
+    const rawEntry = equipment && equipment[mobaSlot];
+    let entry = rawEntry;
     if (entry && !entry.commonItem && entry.set1) entry = entry.set1;
     const item = entry && entry.commonItem;
-    if (!item || !item.name) continue;
-    gear[slotId] = {
-      name: item.name,
-      unique: Boolean(item.isUnique),
-      icon: item.iconURL || '',
-      itemClass: item.itemClassSlug || '',
-      mods: (item.explicitDescriptions || []).map((d) => d && d.description).filter(Boolean).slice(0, 8)
-    };
-    if (item.isUnique) uniques.push(item.name);
-    if (slotId === 'weapon' || slotId === 'offhand') {
-      const cls = WEAPON_CLASS_BY_SLUG[item.itemClassSlug];
-      if (cls && !weaponClasses.includes(cls)) weaponClasses.push(cls);
+    if (item && item.name) {
+      gear[slotId] = {
+        name: item.name,
+        unique: Boolean(item.isUnique),
+        icon: item.iconURL || '',
+        itemClass: item.itemClassSlug || '',
+        mods: (item.explicitDescriptions || []).map((d) => d && d.description).filter(Boolean).slice(0, 8)
+      };
+      if (item.isUnique) addUnique(item.name);
+      if (slotId === 'weapon' || slotId === 'offhand') {
+        const cls = WEAPON_CLASS_BY_SLUG[item.itemClassSlug];
+        if (cls && !weaponClasses.includes(cls)) weaponClasses.push(cls);
+      }
+    }
+    // Also capture weapon-swap (set2) uniques / weapon classes if present
+    const altItem = rawEntry && rawEntry.set2 && rawEntry.set2.commonItem;
+    if (altItem && altItem.name) {
+      if (altItem.isUnique) addUnique(altItem.name);
+      if (slotId === 'weapon' || slotId === 'offhand') {
+        const cls = WEAPON_CLASS_BY_SLUG[altItem.itemClassSlug];
+        if (cls && !weaponClasses.includes(cls)) weaponClasses.push(cls);
+      }
     }
   }
+
+  // Capture any additional unique flasks or charms not in primary GEAR_SLOT_MAP
+  for (const extraSlot of ['flask2', 'charm1', 'charm2', 'charm3']) {
+    const extraItem = equipment && equipment[extraSlot] && equipment[extraSlot].commonItem;
+    if (extraItem && extraItem.isUnique && extraItem.name) {
+      addUnique(extraItem.name);
+    }
+  }
+
   return { gear, weaponClasses, uniques };
 }
 
