@@ -87,6 +87,16 @@ function sanitizeComment(text) {
   return String(text || '').replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 }
 
+/**
+ * BaseTypes renamed by GGG in PoE 2 1.0.0c+ that break local .filter loading when
+ * an older FilterBlade/NeverSink base filter is merged into POE2_BuildHud.filter.
+ */
+const LEGACY_BASE_TYPE_RENAMES = [
+  ['"Crimson Copper"', '"Sanguar Resin"'],
+  ['"Crimson Leather"', '"Sanguar Thread"'],
+  ['"Crimson Silver"', '"Sanguar Oil"']
+];
+
 function stripOnlineFilterHeader(content) {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   let idx = 0;
@@ -94,7 +104,13 @@ function stripOnlineFilterHeader(content) {
   while (idx < lines.length && /^#(Online Item Filter|name:|version:|realm:|errors:|hash:|filterVersion:|filterType:|lastUpdate:|monthTimeStamp:)/i.test(lines[idx].trim())) {
     idx++;
   }
-  return lines.slice(idx).join('\n');
+  let cleaned = lines.slice(idx).join('\n');
+  for (const [oldBase, newBase] of LEGACY_BASE_TYPE_RENAMES) {
+    if (cleaned.includes(oldBase)) {
+      cleaned = cleaned.split(oldBase).join(newBase);
+    }
+  }
+  return cleaned;
 }
 
 function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {

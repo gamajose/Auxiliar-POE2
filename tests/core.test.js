@@ -114,6 +114,7 @@ test('generateHybridFilter strips OnlineFilter headers and prepends build rules'
     '# Base Filter Start',
     'Show',
     '    Class == "Currency"',
+    '    BaseType == "Crimson Copper" "Crimson Leather" "Crimson Silver"',
     '    SetFontSize 40',
     ' '.repeat(1200)
   ].join('\n'), 'utf8');
@@ -124,6 +125,8 @@ test('generateHybridFilter strips OnlineFilter headers and prepends build rules'
 
   const out = fs.readFileSync(res.outputPath, 'utf8');
   assert.ok(!out.includes('#Online Item Filter'));
+  assert.ok(!out.includes('"Crimson Copper"'));
+  assert.ok(out.includes('"Sanguar Resin" "Sanguar Thread" "Sanguar Oil"'));
   assert.ok(out.includes('POE2 BUILD HUD :: Acidic Concoction Pathfinder'));
   assert.ok(out.includes('Class == "Daggers" "Bows"'));
   assert.ok(out.includes('# Base Filter Start'));
