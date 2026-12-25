@@ -1,6 +1,6 @@
 ﻿{
   "name": "poe2-build-hud",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Real-time PoE 2 Build Companion HUD, Item/Gem Evaluator & FilterBlade Hybrid Sync",
   "main": "src/main/index.js",
   "scripts": {

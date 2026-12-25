@@ -10,7 +10,7 @@ const { parseZoneAct } = require('../src/core/ptbr-dict');
 const { parseLogLine } = require('../src/core/client-watcher');
 const { buildPlannerPayload, computePassiveProgress } = require('../src/core/build-planner');
 const { buildItemCatalogFromTradeData, resolveUniqueInfo, collectBuildGearTargets } = require('../src/core/item-catalog');
-const { buildRulesBlock } = require('../src/core/filter-generator');
+const { buildRulesBlock, VALID_POE2_FILTER_CLASSES } = require('../src/core/filter-generator');
 const { evaluateClipboardItem } = require('../src/core/item-evaluator');
 
 // Minimal shape of the `__PRELOADED_STATE__` a Mobalytics PoE 2 guide page ships.
@@ -241,6 +241,13 @@ test('filter-generator emits exact BaseType alerts for build uniques and set gea
   assert.ok(rulesText.includes('BaseType "Gauze Wraps"'), 'other phase unique Plaguefinger highlighted');
   assert.ok(rulesText.includes('BaseType "Shortbow" "Primed Quiver"'), 'exact set weapons highlighted');
   assert.ok(rulesText.includes('BaseType "Bloodstone Amulet"'), 'exact set armour/jewellery highlighted');
+  assert.ok(rulesText.includes('BaseType "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"'), 'uncut gems use BaseType (not invalid Class)');
+  assert.ok(!/Rarity\s*[<>]=?/.test(rulesText), 'no invalid Rarity comparison operators');
+  for (const m of rulesText.matchAll(/Class\s*==\s*([^\r\n#]+)/g)) {
+    for (const q of m[1].matchAll(/"([^"]+)"/g)) {
+      assert.ok(VALID_POE2_FILTER_CLASSES.has(q[1]), `invalid PoE 2 filter Class: ${q[1]}`);
+    }
+  }
   assert.deepEqual(summary.buildWeaponBases, ['Shortbow', 'Primed Quiver']);
 });
 

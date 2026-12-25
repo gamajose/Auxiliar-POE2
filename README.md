@@ -1,6 +1,6 @@
 # Auxiliar POE2 — Build Companion HUD & Price Checker
 
-![Version](https://img.shields.io/badge/versão-0.7.0-10b981?style=for-the-badge)
+![Version](https://img.shields.io/badge/versão-0.7.1-10b981?style=for-the-badge)
 ![Game](https://img.shields.io/badge/Path%20of%20Exile%202-PT--BR%20%26%20EN-e2b15b?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows-Electron%2035-38bdf8?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/testes-21%2F21%20passando-10b981?style=for-the-badge)

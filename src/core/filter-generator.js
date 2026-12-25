@@ -8,6 +8,26 @@ const { collectBuildGearTargets } = require('./item-catalog');
 
 const OUTPUT_FILTER_FILENAME = 'POE2_BuildHud.filter';
 
+/**
+ * Authoritative Path of Exile 2 item classes accepted by the in-game filter parser.
+ * Emitting an unknown class name (e.g. "Uncut Skill Gems" or unreleased weapon classes)
+ * causes PoE 2 to reject the entire .filter file with parameter errors.
+ */
+const VALID_POE2_FILTER_CLASSES = new Set([
+  'Amulets', 'Augment', 'Belts', 'Body Armours', 'Boots', 'Bows', 'Bucklers',
+  'Charms', 'Coin', 'Crest Shields', 'Crossbows', 'Daggers', 'Expedition Logbook',
+  'Fishing Rods', 'Foci', 'Gloves', 'Helmets', 'Incubators', 'Instance Local Items',
+  'Jewels', 'Life Flasks', 'Mana Flasks', 'Omen', 'One Hand Maces', 'One Hand Swords',
+  'Pinnacle Keys', 'Quarterstaves', 'Quest Items', 'Quivers', 'Rings', 'Sceptres',
+  'Skill Gems', 'Spears', 'Stackable Currency', 'Staves', 'Support Gems', 'Talismans',
+  'Targes', 'Tower Shields', 'Traps', 'Two Hand Maces', 'Two Hand Swords',
+  'Vault Keys', 'Wands', 'Waystones', 'Wombgifts'
+]);
+
+function filterValidClasses(classes) {
+  return Array.from(new Set((classes || []).filter((c) => VALID_POE2_FILTER_CLASSES.has(c))));
+}
+
 function findPoe2DocsDir() {
   const home = os.homedir();
   const candidates = [
@@ -139,11 +159,12 @@ function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
 
   // Fallback only if build lists uniques whose BaseTypes could not be resolved
   const unresolvedUniques = targets.allUniques.filter((u) => !(u.filterBases && u.filterBases.length));
-  if (unresolvedUniques.length && !activeUniqueBases.length && !otherUniqueBases.length) {
+  const fallbackUniqueClasses = filterValidClasses([...(phase.weaponClasses || []), ...(phase.armourClasses || []), ...(phase.jewelleryClasses || [])]);
+  if (unresolvedUniques.length && !activeUniqueBases.length && !otherUniqueBases.length && fallbackUniqueClasses.length) {
     blocks.push('# [BUILD HUD] Build Uniques (Fallback by Class)');
     blocks.push('Show');
     blocks.push('    Rarity Unique');
-    blocks.push(`    Class == ${quoteList([...(phase.weaponClasses || []), ...(phase.armourClasses || []), ...(phase.jewelleryClasses || [])])}`);
+    blocks.push(`    Class == ${quoteList(fallbackUniqueClasses)}`);
     blocks.push('    SetFontSize 44');
     blocks.push('    SetTextColor 255 215 0 255');
     blocks.push('    SetBorderColor 168 85 247 255');
@@ -155,6 +176,7 @@ function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
   }
 
   const isLeveling = phase.stage === 'alt' || phase.stage === 'campaign' || (Number(level) || 1) < 65;
+  const targetRarityLine = isLeveling ? '    Rarity Magic Rare' : '    Rarity Rare';
 
   // 2A. Exact Build Set Weapons & Offhand BaseTypes (Gold border + Green beam + Star + Sound 2)
   const buildWeaponBases = targets.activeWeapons.map((w) => w.filterBase).filter(Boolean);
@@ -162,7 +184,7 @@ function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
     blocks.push(`# [BUILD HUD] Exact Set Weapons (${sanitizeComment(phase.label)}): ${sanitizeComment(buildWeaponBases.join(', '))}`);
     blocks.push('Show');
     blocks.push(`    BaseType ${quoteList(buildWeaponBases)}`);
-    blocks.push(`    Rarity >= ${isLeveling ? 'Magic' : 'Rare'}`);
+    blocks.push(targetRarityLine);
     blocks.push('    SetFontSize 43');
     blocks.push('    SetTextColor 16 255 170 255');
     blocks.push('    SetBorderColor 250 204 21 255');
@@ -179,7 +201,7 @@ function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
     blocks.push(`# [BUILD HUD] Exact Set Gear (${sanitizeComment(phase.label)}): ${sanitizeComment(buildGearBases.join(', '))}`);
     blocks.push('Show');
     blocks.push(`    BaseType ${quoteList(buildGearBases)}`);
-    blocks.push(`    Rarity >= ${isLeveling ? 'Magic' : 'Rare'}`);
+    blocks.push(targetRarityLine);
     blocks.push('    SetFontSize 40');
     blocks.push('    SetTextColor 253 230 138 255');
     blocks.push('    SetBorderColor 16 185 129 255');
@@ -208,11 +230,12 @@ function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
   }
 
   // 3. Build Weapons Class Fallback (Rare + Magic during campaign, Rare in endgame)
-  if (phase.weaponClasses && phase.weaponClasses.length) {
+  const validWeaponClasses = filterValidClasses(phase.weaponClasses);
+  if (validWeaponClasses.length) {
     blocks.push(`# [BUILD HUD] Core Weapons (${sanitizeComment(phase.label)})`);
     blocks.push('Show');
-    blocks.push(`    Class == ${quoteList(phase.weaponClasses)}`);
-    blocks.push(`    Rarity >= ${isLeveling ? 'Magic' : 'Rare'}`);
+    blocks.push(`    Class == ${quoteList(validWeaponClasses)}`);
+    blocks.push(targetRarityLine);
     blocks.push('    SetFontSize 40');
     blocks.push('    SetTextColor 16 255 170 255');
     blocks.push('    SetBorderColor 16 185 129 255');
@@ -225,7 +248,7 @@ function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
     if (isLeveling && !buildWeaponBases.length) {
       blocks.push('# [BUILD HUD] Leveling Weapon Crafting Bases (Normal)');
       blocks.push('Show');
-      blocks.push(`    Class == ${quoteList(phase.weaponClasses)}`);
+      blocks.push(`    Class == ${quoteList(validWeaponClasses)}`);
       blocks.push('    Rarity Normal');
       blocks.push(`    AreaLevel <= ${Math.min(65, (phase.maxLevel || 25) + 5)}`);
       blocks.push('    SetFontSize 36');
@@ -239,7 +262,7 @@ function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
   }
 
   // 4. Build Armour & Jewellery (Rares for upgrades)
-  const gearClasses = [...(phase.armourClasses || []), ...(phase.jewelleryClasses || [])];
+  const gearClasses = filterValidClasses([...(phase.armourClasses || []), ...(phase.jewelleryClasses || [])]);
   if (gearClasses.length) {
     blocks.push(`# [BUILD HUD] Build Armour & Jewellery (${sanitizeComment(phase.label)})`);
     blocks.push('Show');
@@ -255,10 +278,10 @@ function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
     blocks.push('');
   }
 
-  // 5. Uncut Gems (always useful while progressing skills & supports)
+  // 5. Uncut Gems (PoE 2 matches uncut gems by BaseType, NOT Class)
   blocks.push('# [BUILD HUD] Uncut Skill / Support / Spirit Gems');
   blocks.push('Show');
-  blocks.push('    Class == "Uncut Skill Gems" "Uncut Support Gems" "Uncut Spirit Gems"');
+  blocks.push('    BaseType "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"');
   blocks.push('    SetFontSize 42');
   blocks.push('    SetTextColor 56 189 248 255');
   blocks.push('    SetBorderColor 56 189 248 255');
@@ -269,7 +292,7 @@ function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
   blocks.push('');
 
   blocks.push('#==============================================================================');
-  blocks.push('# END POE2 BUILD HUD RULES — FILTERBLADE BASE BELOW');
+  blocks.push('# END POE2 BUILD HUD RULES - FILTERBLADE BASE BELOW');
   blocks.push('#==============================================================================');
   blocks.push('');
 
@@ -277,7 +300,7 @@ function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
     phase,
     rulesText: blocks.join('\n'),
     summary: {
-      weapons: phase.weaponClasses || [],
+      weapons: validWeaponClasses,
       gear: gearClasses,
       uniquesCount: targets.allUniques.length,
       activeUniqueBases,
@@ -327,6 +350,7 @@ function generateHybridFilter(build, level, options = {}) {
 
 module.exports = {
   OUTPUT_FILTER_FILENAME,
+  VALID_POE2_FILTER_CLASSES,
   findPoe2DocsDir,
   findBaseFilterFile,
   buildRulesBlock,
