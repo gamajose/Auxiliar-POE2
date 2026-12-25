@@ -8,6 +8,11 @@ const {
   normalizeText,
   getSlotBucket
 } = require('./ptbr-dict');
+const {
+  stripFilterBasePrefix,
+  translateItemToEn,
+  collectBuildGearTargets
+} = require('./item-catalog');
 
 /**
  * Checks whether clipboard text looks like a Path of Exile 2 item or gem tooltip.
@@ -451,7 +456,7 @@ function getSlotPriorities(phase, slotId) {
   }
 }
 
-function evaluateGear(parsed, build, activePhase) {
+function evaluateGear(parsed, build, activePhase, itemCatalog = null) {
   const phase = activePhase || (build.phases && build.phases[0]);
   const slotId = resolveSlotId(parsed.itemClass, parsed.bucket);
   if (!phase) {
@@ -482,12 +487,18 @@ function evaluateGear(parsed, build, activePhase) {
     return { id: statId, tag: def.tag, hit, essential: idx === 0 };
   }).filter(Boolean);
 
+  const targets = collectBuildGearTargets(build, phase, itemCatalog);
+
   // 1. Check avoidBases (e.g. Moon Dagger)
   const normBase = normalizeText(parsed.baseType);
   const normName = normalizeText(parsed.name);
+  const translatedBaseEn = translateItemToEn(parsed.baseType || parsed.name, itemCatalog);
+  const normTranslatedBase = normalizeText(stripFilterBasePrefix(translatedBaseEn));
+  const normBaseStripped = normalizeText(stripFilterBasePrefix(parsed.baseType));
+
   for (const avoid of phase.avoidBases || []) {
     const normAvoid = normalizeText(avoid);
-    if (normBase.includes(normAvoid) || normName.includes(normAvoid)) {
+    if (normBase.includes(normAvoid) || normName.includes(normAvoid) || normTranslatedBase.includes(normAvoid)) {
       return {
         verdict: 'SKIP',
         score: 5,
@@ -507,30 +518,131 @@ function evaluateGear(parsed, build, activePhase) {
     }
   }
 
-  // 2. Check Build Uniques
+  // 2. Check Build Uniques (EN + PT-BR + Unidentified BaseType detection across all build phases)
   if (parsed.rarity === 'Unique') {
-    const allUniques = new Set([
-      ...(phase.uniques || []),
-      ...((build.phases || []).flatMap((p) => p.uniques || []))
-    ]);
-    for (const uniq of allUniques) {
-      if (normName.includes(normalizeText(uniq))) {
+    const translatedUniqEn = translateItemToEn(parsed.name, itemCatalog, { isUnique: true });
+    const normUniqEn = normalizeText(translatedUniqEn);
+
+    // 2A. Identified Unique match (active phase prioritized)
+    const orderedUniques = [...targets.activeUniques, ...targets.otherUniques];
+    for (const u of orderedUniques) {
+      const uEn = normalizeText(u.name);
+      const uBr = normalizeText(u.ptBrName);
+      const nameHit = (uEn && (normName === uEn || normName.includes(uEn) || normUniqEn === uEn || normUniqEn.includes(uEn)))
+        || (uBr && (normName === uBr || normName.includes(uBr)));
+      if (nameHit) {
+        const phaseTag = u.inActivePhase ? phase.short : ((u.phases[0] && u.phases[0].short) || 'BUILD');
+        const badge = u.inActivePhase ? 'UNIQUE DA BUILD' : `UNIQUE (${phaseTag})`;
         return {
           verdict: 'MATCH',
           score: 100,
           kind: 'unique',
-          slotId,
+          slotId: u.slotId || slotId,
           name: parsed.name,
           baseType: parsed.baseType,
           rarity: parsed.rarity,
           itemLevel: parsed.itemLevel,
           slot: parsed.itemClass,
-          badge: 'UNIQUE DA BUILD',
-          matchedTags: ['BIS', parsed.itemClass],
+          badge,
+          matchedTags: ['★ BUILD', phaseTag, parsed.itemClass],
           missingTags: [],
           statChecks: buildChecks(),
+          buildItemMatch: {
+            kind: 'unique',
+            identified: true,
+            name: u.name,
+            ptBrName: u.ptBrName,
+            primaryBase: u.primaryBase,
+            primaryBasePtBr: u.primaryBasePtBr,
+            slotId: u.slotId || slotId,
+            icon: u.icon || '',
+            inActivePhase: u.inActivePhase,
+            phases: u.phases
+          },
           item: parsed
         };
+      }
+    }
+
+    // 2B. Unidentified Unique match by BaseType (e.g. Unidentified "Gorro de Feltro" / "Felt Cap" -> could be Goldrim!)
+    if (parsed.unidentified || normName === normBase) {
+      for (const u of orderedUniques) {
+        const baseCandidates = [
+          ...(u.filterBases || []).map(normalizeText),
+          normalizeText(u.primaryBase),
+          normalizeText(u.primaryBasePtBr)
+        ].filter(Boolean);
+
+        const baseHit = baseCandidates.some((bc) =>
+          normBase === bc || normBaseStripped === bc || normTranslatedBase === bc
+          || (bc.length >= 5 && (normBase.includes(bc) || normTranslatedBase.includes(bc)))
+        );
+        if (baseHit) {
+          const phaseTag = u.inActivePhase ? phase.short : ((u.phases[0] && u.phases[0].short) || 'BUILD');
+          return {
+            verdict: 'MATCH',
+            score: 95,
+            kind: 'unique',
+            slotId: u.slotId || slotId,
+            name: parsed.name,
+            baseType: parsed.baseType,
+            rarity: parsed.rarity,
+            itemLevel: parsed.itemLevel,
+            slot: parsed.itemClass,
+            badge: 'UNIQUE DA BUILD?',
+            matchedTags: ['IDENTIFICAR', u.name, phaseTag],
+            missingTags: [],
+            statChecks: buildChecks(),
+            buildItemMatch: {
+              kind: 'unique_unid',
+              identified: false,
+              name: u.name,
+              ptBrName: u.ptBrName,
+              primaryBase: u.primaryBase,
+              primaryBasePtBr: u.primaryBasePtBr,
+              slotId: u.slotId || slotId,
+              icon: u.icon || '',
+              inActivePhase: u.inActivePhase,
+              phases: u.phases
+            },
+            item: parsed
+          };
+        }
+      }
+    }
+  }
+
+  // 2C. Check if the item's BaseType matches a recommended equipment piece from the Mobalytics set
+  let baseMatch = null;
+  if (parsed.rarity !== 'Unique' && targets.allBases.length) {
+    const orderedBases = [
+      ...targets.allBases.filter((b) => b.inActivePhase),
+      ...targets.allBases.filter((b) => !b.inActivePhase)
+    ];
+    for (const b of orderedBases) {
+      const bEn = normalizeText(b.filterBase);
+      const bBr = normalizeText(b.ptBrName);
+      const matchEn = bEn && (
+        normTranslatedBase === bEn
+        || normBaseStripped === bEn
+        || (bEn.length >= 6 && (normTranslatedBase.includes(bEn) || normBaseStripped.includes(bEn)))
+      );
+      const matchBr = bBr && (
+        normBase === bBr
+        || (bBr.length >= 6 && (normBase.includes(bBr) || normName.includes(bBr)))
+      );
+      if (matchEn || matchBr) {
+        baseMatch = {
+          kind: b.inActivePhase ? 'base' : 'base_other_phase',
+          name: b.name,
+          filterBase: b.filterBase,
+          ptBrName: b.ptBrName,
+          slotId: b.slotId || slotId,
+          icon: b.icon || '',
+          inActivePhase: b.inActivePhase,
+          phases: b.phases
+        };
+        break;
       }
     }
   }
@@ -539,9 +651,10 @@ function evaluateGear(parsed, build, activePhase) {
   if (parsed.bucket === 'weapon') {
     const allowed = (phase.weaponClasses || []).map(normalizeText);
     if (allowed.length && !allowed.includes(normalizeText(parsed.itemClass))) {
+      const otherPhaseTag = baseMatch && baseMatch.phases && baseMatch.phases[0] ? baseMatch.phases[0].short : null;
       return {
-        verdict: 'SKIP',
-        score: 10,
+        verdict: baseMatch ? 'FUTURE' : 'SKIP',
+        score: baseMatch ? 65 : 10,
         kind: 'weapon',
         slotId,
         name: parsed.name,
@@ -549,10 +662,11 @@ function evaluateGear(parsed, build, activePhase) {
         rarity: parsed.rarity,
         itemLevel: parsed.itemLevel,
         slot: parsed.itemClass,
-        badge: 'CLASSE ERRADA',
-        matchedTags: [],
-        missingTags: phase.weaponClasses,
+        badge: baseMatch ? `BASE (${otherPhaseTag || 'OUTRO SET'})` : 'CLASSE ERRADA',
+        matchedTags: baseMatch ? ['★ BASE BUILD', otherPhaseTag || 'SET'] : [],
+        missingTags: baseMatch ? [] : phase.weaponClasses,
         statChecks: buildChecks(),
+        ...(baseMatch ? { buildItemMatch: baseMatch } : {}),
         item: parsed
       };
     }
@@ -581,8 +695,15 @@ function evaluateGear(parsed, build, activePhase) {
   const rawRatio = maxWeight > 0 ? earnedWeight / maxWeight : 0;
   let score = Math.min(100, Math.round(rawRatio * 125));
 
-  // Normal/crafting base matching right weapon class gets a helpful leveling bump
-  if (parsed.rarity === 'Normal' && parsed.bucket === 'weapon') {
+  // Normal/crafting base matching right weapon class or exact active build base gets a helpful leveling bump
+  if (baseMatch && baseMatch.inActivePhase) {
+    matchedTags.unshift('★ BASE BUILD');
+    if (parsed.rarity === 'Normal') {
+      score = Math.max(score, 55);
+    } else if (score < 50) {
+      score = Math.min(100, score + 10);
+    }
+  } else if (parsed.rarity === 'Normal' && parsed.bucket === 'weapon') {
     score = Math.max(score, 50);
     matchedTags.unshift('BASE CRAFT');
   }
@@ -594,7 +715,7 @@ function evaluateGear(parsed, build, activePhase) {
     badge = 'IDEAL';
   } else if (score >= 45) {
     verdict = 'OK';
-    badge = 'SERVE';
+    badge = baseMatch && baseMatch.inActivePhase && parsed.rarity === 'Normal' ? 'BASE DA BUILD' : 'SERVE';
   }
 
   return {
@@ -611,6 +732,7 @@ function evaluateGear(parsed, build, activePhase) {
     matchedTags: matchedTags.slice(0, 5),
     missingTags: missingTags.slice(0, 3),
     statChecks,
+    ...(baseMatch ? { buildItemMatch: baseMatch } : {}),
     item: parsed
   };
 }
@@ -642,7 +764,7 @@ function evaluateCurrencyOrTradeable(parsed) {
   };
 }
 
-function evaluateClipboardItem(rawText, build, currentLevel, phaseOverride = null) {
+function evaluateClipboardItem(rawText, build, currentLevel, phaseOverride = null, itemCatalog = null) {
   const parsed = parsePoeItem(rawText);
   if (!parsed) return null;
 
@@ -653,7 +775,7 @@ function evaluateClipboardItem(rawText, build, currentLevel, phaseOverride = nul
   if (parsed.bucket === 'currency' || parsed.bucket === 'map' || parsed.bucket === 'jewel') {
     return evaluateCurrencyOrTradeable(parsed);
   }
-  return evaluateGear(parsed, build, activePhase);
+  return evaluateGear(parsed, build, activePhase, itemCatalog);
 }
 
 module.exports = {

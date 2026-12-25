@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { getPhaseForLevel } = require('./item-evaluator');
+const { collectBuildGearTargets } = require('./item-catalog');
 
 const OUTPUT_FILTER_FILENAME = 'POE2_BuildHud.filter';
 
@@ -57,10 +58,13 @@ function findBaseFilterFile(docsDir) {
 }
 
 function quoteList(items) {
-  return items
-    .filter(Boolean)
-    .map((s) => `"${String(s).replace(/"/g, '')}"`)
+  return Array.from(new Set((items || []).filter(Boolean).map((s) => String(s).replace(/["\r\n]+/g, ' ').trim()).filter(Boolean)))
+    .map((s) => `"${s}"`)
     .join(' ');
+}
+
+function sanitizeComment(text) {
+  return String(text || '').replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 }
 
 function stripOnlineFilterHeader(content) {
@@ -73,25 +77,70 @@ function stripOnlineFilterHeader(content) {
   return lines.slice(idx).join('\n');
 }
 
-function buildRulesBlock(build, level, activePhase = null) {
+function buildRulesBlock(build, level, activePhase = null, itemCatalog = null) {
   const phase = activePhase || getPhaseForLevel(build, level);
+  const targets = collectBuildGearTargets(build, phase, itemCatalog);
   const blocks = [];
 
   blocks.push('#==============================================================================');
-  blocks.push(`# POE2 BUILD HUD :: ${build.name} :: ${phase.label} (${phase.short})`);
+  blocks.push(`# POE2 BUILD HUD :: ${sanitizeComment(build.name)} :: ${sanitizeComment(phase.label)} (${sanitizeComment(phase.short)})`);
   blocks.push(`# Generated: ${new Date().toISOString()}`);
   blocks.push('#==============================================================================');
   blocks.push('');
 
-  // 1. Build Uniques (highest priority)
-  const allUniques = Array.from(
-    new Set([
-      ...(phase.uniques || []),
-      ...((build.phases || []).flatMap((p) => p.uniques || []))
-    ])
+  // 1A. Active Phase Build Uniques (highest priority — distinct Orange beam + Star + Bell Sound 6)
+  const activeUniqueBases = Array.from(
+    new Set(targets.activeUniques.flatMap((u) => u.filterBases || []))
   );
-  if (allUniques.length) {
-    blocks.push('# [BUILD HUD] Build Uniques (High Priority)');
+  if (activeUniqueBases.length) {
+    const names = targets.activeUniques
+      .map((u) => `${u.name}${u.primaryBase ? ` (${u.primaryBase})` : ''}`)
+      .join(', ');
+    blocks.push(`# [BUILD HUD] Active Set Uniques: ${sanitizeComment(names)}`);
+    blocks.push('Show');
+    blocks.push('    Rarity Unique');
+    blocks.push(`    BaseType ${quoteList(activeUniqueBases)}`);
+    blocks.push('    SetFontSize 45');
+    blocks.push('    SetTextColor 255 215 0 255');
+    blocks.push('    SetBorderColor 255 128 0 255');
+    blocks.push('    SetBackgroundColor 95 24 8 250');
+    blocks.push('    PlayAlertSound 6 300');
+    blocks.push('    PlayEffect Orange');
+    blocks.push('    MinimapIcon 0 Orange Star');
+    blocks.push('');
+  }
+
+  // 1B. Other Build Phases Uniques (e.g. Twink / Endgame sets — Purple beam + Star + Bell Sound 6)
+  const activeUniqueBaseSet = new Set(activeUniqueBases.map((b) => b.toLowerCase()));
+  const otherUniqueBases = Array.from(
+    new Set(
+      targets.otherUniques
+        .flatMap((u) => u.filterBases || [])
+        .filter((b) => !activeUniqueBaseSet.has(b.toLowerCase()))
+    )
+  );
+  if (otherUniqueBases.length) {
+    const names = targets.otherUniques
+      .map((u) => `${u.name}${u.primaryBase ? ` (${u.primaryBase})` : ''}`)
+      .join(', ');
+    blocks.push(`# [BUILD HUD] Other Build Set Uniques: ${sanitizeComment(names)}`);
+    blocks.push('Show');
+    blocks.push('    Rarity Unique');
+    blocks.push(`    BaseType ${quoteList(otherUniqueBases)}`);
+    blocks.push('    SetFontSize 44');
+    blocks.push('    SetTextColor 255 215 0 255');
+    blocks.push('    SetBorderColor 192 132 252 255');
+    blocks.push('    SetBackgroundColor 48 12 68 248');
+    blocks.push('    PlayAlertSound 6 290');
+    blocks.push('    PlayEffect Purple');
+    blocks.push('    MinimapIcon 0 Purple Star');
+    blocks.push('');
+  }
+
+  // Fallback only if build lists uniques whose BaseTypes could not be resolved
+  const unresolvedUniques = targets.allUniques.filter((u) => !(u.filterBases && u.filterBases.length));
+  if (unresolvedUniques.length && !activeUniqueBases.length && !otherUniqueBases.length) {
+    blocks.push('# [BUILD HUD] Build Uniques (Fallback by Class)');
     blocks.push('Show');
     blocks.push('    Rarity Unique');
     blocks.push(`    Class == ${quoteList([...(phase.weaponClasses || []), ...(phase.armourClasses || []), ...(phase.jewelleryClasses || [])])}`);
@@ -105,24 +154,75 @@ function buildRulesBlock(build, level, activePhase = null) {
     blocks.push('');
   }
 
-  // 2. Avoided bases (deprioritize / no build highlight) -> handled by not highlighting them
-  // 3. Build Weapons (Rare + Magic during campaign, Rare in endgame)
+  const isLeveling = phase.stage === 'alt' || phase.stage === 'campaign' || (Number(level) || 1) < 65;
+
+  // 2A. Exact Build Set Weapons & Offhand BaseTypes (Gold border + Green beam + Star + Sound 2)
+  const buildWeaponBases = targets.activeWeapons.map((w) => w.filterBase).filter(Boolean);
+  if (buildWeaponBases.length) {
+    blocks.push(`# [BUILD HUD] Exact Set Weapons (${sanitizeComment(phase.label)}): ${sanitizeComment(buildWeaponBases.join(', '))}`);
+    blocks.push('Show');
+    blocks.push(`    BaseType ${quoteList(buildWeaponBases)}`);
+    blocks.push(`    Rarity >= ${isLeveling ? 'Magic' : 'Rare'}`);
+    blocks.push('    SetFontSize 43');
+    blocks.push('    SetTextColor 16 255 170 255');
+    blocks.push('    SetBorderColor 250 204 21 255');
+    blocks.push('    SetBackgroundColor 6 48 36 245');
+    blocks.push('    PlayAlertSound 2 280');
+    blocks.push('    PlayEffect Green');
+    blocks.push('    MinimapIcon 0 Green Star');
+    blocks.push('');
+  }
+
+  // 2B. Exact Build Set Armour, Jewellery & Flasks BaseTypes (Emerald border + Cyan beam + Sound 1)
+  const buildGearBases = targets.activeArmourJewellery.map((g) => g.filterBase).filter(Boolean);
+  if (buildGearBases.length) {
+    blocks.push(`# [BUILD HUD] Exact Set Gear (${sanitizeComment(phase.label)}): ${sanitizeComment(buildGearBases.join(', '))}`);
+    blocks.push('Show');
+    blocks.push(`    BaseType ${quoteList(buildGearBases)}`);
+    blocks.push(`    Rarity >= ${isLeveling ? 'Magic' : 'Rare'}`);
+    blocks.push('    SetFontSize 40');
+    blocks.push('    SetTextColor 253 230 138 255');
+    blocks.push('    SetBorderColor 16 185 129 255');
+    blocks.push('    SetBackgroundColor 12 42 32 240');
+    blocks.push('    PlayAlertSound 1 240');
+    blocks.push('    PlayEffect Cyan');
+    blocks.push('    MinimapIcon 1 Cyan Diamond');
+    blocks.push('');
+  }
+
+  // 2C. Leveling Crafting Bases (Normal rarity) for the exact Build Set items
+  const allActiveSetBases = Array.from(new Set([...buildWeaponBases, ...buildGearBases]));
+  if (isLeveling && allActiveSetBases.length) {
+    blocks.push(`# [BUILD HUD] Leveling Set Crafting Bases (Normal - ${sanitizeComment(phase.label)})`);
+    blocks.push('Show');
+    blocks.push(`    BaseType ${quoteList(allActiveSetBases)}`);
+    blocks.push('    Rarity Normal');
+    blocks.push(`    AreaLevel <= ${Math.min(65, (phase.maxLevel || 25) + 5)}`);
+    blocks.push('    SetFontSize 36');
+    blocks.push('    SetTextColor 167 243 208 255');
+    blocks.push('    SetBorderColor 16 185 129 220');
+    blocks.push('    SetBackgroundColor 10 30 26 215');
+    blocks.push('    PlayEffect Green Temp');
+    blocks.push('    MinimapIcon 2 Green Triangle');
+    blocks.push('');
+  }
+
+  // 3. Build Weapons Class Fallback (Rare + Magic during campaign, Rare in endgame)
   if (phase.weaponClasses && phase.weaponClasses.length) {
-    const isLeveling = (Number(level) || 1) < 65;
-    blocks.push(`# [BUILD HUD] Core Weapons (${phase.label})`);
+    blocks.push(`# [BUILD HUD] Core Weapons (${sanitizeComment(phase.label)})`);
     blocks.push('Show');
     blocks.push(`    Class == ${quoteList(phase.weaponClasses)}`);
     blocks.push(`    Rarity >= ${isLeveling ? 'Magic' : 'Rare'}`);
-    blocks.push('    SetFontSize 42');
+    blocks.push('    SetFontSize 40');
     blocks.push('    SetTextColor 16 255 170 255');
     blocks.push('    SetBorderColor 16 185 129 255');
-    blocks.push('    SetBackgroundColor 6 42 32 240');
-    blocks.push('    PlayAlertSound 2 250');
-    blocks.push('    PlayEffect Green');
+    blocks.push('    SetBackgroundColor 6 42 32 235');
+    blocks.push('    PlayAlertSound 2 220');
+    blocks.push('    PlayEffect Green Temp');
     blocks.push('    MinimapIcon 1 Green Diamond');
     blocks.push('');
 
-    if (isLeveling) {
+    if (isLeveling && !buildWeaponBases.length) {
       blocks.push('# [BUILD HUD] Leveling Weapon Crafting Bases (Normal)');
       blocks.push('Show');
       blocks.push(`    Class == ${quoteList(phase.weaponClasses)}`);
@@ -141,7 +241,7 @@ function buildRulesBlock(build, level, activePhase = null) {
   // 4. Build Armour & Jewellery (Rares for upgrades)
   const gearClasses = [...(phase.armourClasses || []), ...(phase.jewelleryClasses || [])];
   if (gearClasses.length) {
-    blocks.push(`# [BUILD HUD] Build Armour & Jewellery (${phase.label})`);
+    blocks.push(`# [BUILD HUD] Build Armour & Jewellery (${sanitizeComment(phase.label)})`);
     blocks.push('Show');
     blocks.push(`    Class == ${quoteList(gearClasses)}`);
     blocks.push('    Rarity Rare');
@@ -179,7 +279,11 @@ function buildRulesBlock(build, level, activePhase = null) {
     summary: {
       weapons: phase.weaponClasses || [],
       gear: gearClasses,
-      uniquesCount: allUniques.length
+      uniquesCount: targets.allUniques.length,
+      activeUniqueBases,
+      otherUniqueBases,
+      buildWeaponBases,
+      buildGearBases
     }
   };
 }
@@ -201,7 +305,12 @@ function generateHybridFilter(build, level, options = {}) {
     baseName = path.basename(baseInfo.path);
   }
 
-  const { phase, rulesText, summary } = buildRulesBlock(build, level, options.activePhase || null);
+  const { phase, rulesText, summary } = buildRulesBlock(
+    build,
+    level,
+    options.activePhase || null,
+    options.itemCatalog || null
+  );
   const fullFilter = `${rulesText}\n${baseContent}`;
   const outPath = path.join(docsDir, OUTPUT_FILTER_FILENAME);
   fs.writeFileSync(outPath, fullFilter, 'utf8');

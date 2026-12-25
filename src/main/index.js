@@ -37,6 +37,7 @@ const {
 const { parseImportedPayload, MOBALYTICS_CAPTURE_SCRIPT } = require('../core/mobalytics-importer');
 const { WinInputHelper } = require('./win-input-helper');
 const { selectActivePhase } = require('../core/phase-selector');
+const { collectBuildGearTargets } = require('../core/item-catalog');
 
 let store;
 let watcher;
@@ -65,6 +66,7 @@ let ctrlDRegistered = false;
 let escRegistered = false;
 let priceCheckInFlight = false;
 let suppressClipboardMonitorUntil = 0;
+let lastAutoSyncedPhaseId = null;
 
 function getEffectiveLevel() {
   const settings = store.getSettings();
@@ -117,6 +119,7 @@ async function importMobalyticsUrl(url, replaceBuildId = null) {
     if (replaceBuildId && replaceBuildId !== build.id) store.removeBuild(replaceBuildId);
     store.updateSettings({ phaseOverride: 'auto' });
     tryAutoSyncPlanner();
+    tryAutoSyncFilter();
     broadcast('state:update', getFullState());
     return { ok: true, build: { id: build.id, name: build.name, phases: build.phases.length } };
   } catch (err) {
@@ -172,15 +175,36 @@ function tryAutoSyncPlanner() {
   }
 }
 
+function getItemCatalogSafe() {
+  return marketEngine ? marketEngine.getItemCatalog() : null;
+}
+
+function tryAutoSyncFilter() {
+  try {
+    const settings = store.getSettings();
+    if (!settings.autoSyncFilter) return null;
+    const build = store.getActiveBuild();
+    if (!build) return null;
+    return generateHybridFilter(build, getEffectiveLevel(), {
+      activePhase: getActivePhase(),
+      itemCatalog: getItemCatalogSafe()
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
 function getFullState() {
   const build = store.getActiveBuild();
   const live = watcher ? watcher.getState() : null;
   const activePhase = getActivePhase();
+  const itemCatalog = getItemCatalogSafe();
   return {
     builds: store.listBuilds(),
     build,
     live,
     activePhaseId: activePhase ? activePhase.id : null,
+    buildGearTargets: collectBuildGearTargets(build, activePhase, itemCatalog),
     settings: store.getSettings(),
     equippedGear: store.getEquippedGear(),
     marketHistory: store.getMarketHistory(),
@@ -395,6 +419,8 @@ function showPricePopup(payload = {}, cursorPoint = null) {
   const statePayload = {
     marketMeta: lastMarketMeta,
     status: settings.marketStatus || 'available',
+    soundEnabled: settings.soundEnabled !== false,
+    playLocalChime: Boolean(!overlayWin || overlayWin.isDestroyed()),
     pinned: pricePopupPinned,
     parsedItem: lastCopiedItem,
     evalResult: lastEvalResult,
@@ -686,7 +712,7 @@ async function triggerQuickPriceCheckShortcut(source = 'hotkey') {
       const { copied, text, prevClip } = await copyHoveredItemFromPoe2();
 
       if (copied && text) {
-        const evalRes = evaluateClipboardItem(text, store.getActiveBuild(), getEffectiveLevel(), getActivePhase());
+        const evalRes = evaluateClipboardItem(text, store.getActiveBuild(), getEffectiveLevel(), getActivePhase(), getItemCatalogSafe());
         const parsed = (evalRes && evalRes.item) || parsePoeItem(text);
         if (parsed) {
           lastCopiedItem = parsed;
@@ -719,7 +745,7 @@ async function triggerQuickPriceCheckShortcut(source = 'hotkey') {
         const parsedPrev = parsePoeItem(prevClip);
         if (parsedPrev && (!lastCopiedItem || lastCopiedItem.raw !== prevClip)) {
           lastCopiedItem = parsedPrev;
-          lastEvalResult = evaluateClipboardItem(prevClip, store.getActiveBuild(), getEffectiveLevel(), getActivePhase());
+          lastEvalResult = evaluateClipboardItem(prevClip, store.getActiveBuild(), getEffectiveLevel(), getActivePhase(), getItemCatalogSafe());
           showPricePopup({
             parsedItem: parsedPrev,
             evalResult: lastEvalResult,
@@ -746,7 +772,7 @@ async function triggerQuickPriceCheckShortcut(source = 'hotkey') {
       const parsed = parsePoeItem(clip);
       if (parsed && (!lastCopiedItem || lastCopiedItem.raw !== clip)) {
         lastCopiedItem = parsed;
-        lastEvalResult = evaluateClipboardItem(clip, store.getActiveBuild(), getEffectiveLevel(), getActivePhase());
+        lastEvalResult = evaluateClipboardItem(clip, store.getActiveBuild(), getEffectiveLevel(), getActivePhase(), getItemCatalogSafe());
         if (lastEvalResult) broadcast('eval:result', lastEvalResult);
         showPricePopup({
           parsedItem: parsed,
@@ -812,7 +838,7 @@ function startClipboardMonitor() {
 
       if (!isPoeClipboardText(current)) return;
 
-      const result = evaluateClipboardItem(current, store.getActiveBuild(), getEffectiveLevel(), getActivePhase());
+      const result = evaluateClipboardItem(current, store.getActiveBuild(), getEffectiveLevel(), getActivePhase(), getItemCatalogSafe());
       if (result) {
         lastCopiedItem = result.item || parsePoeItem(current);
         lastEvalResult = result;
@@ -845,19 +871,26 @@ function registerIpc() {
   ipcMain.handle('build:select', (_e, buildId) => {
     store.setActiveBuild(buildId);
     tryAutoSyncPlanner();
+    tryAutoSyncFilter();
     broadcast('state:update', getFullState());
     return { ok: true };
   });
 
   ipcMain.handle('settings:update', (_e, patch) => {
     store.updateSettings(patch || {});
+    if (patch && ('phaseOverride' in patch || 'autoSyncFilter' in patch)) {
+      tryAutoSyncFilter();
+    }
     broadcast('state:update', getFullState());
     return { ok: true };
   });
 
   ipcMain.handle('filter:sync', () => {
     try {
-      const res = generateHybridFilter(store.getActiveBuild(), getEffectiveLevel(), { activePhase: getActivePhase() });
+      const res = generateHybridFilter(store.getActiveBuild(), getEffectiveLevel(), {
+        activePhase: getActivePhase(),
+        itemCatalog: getItemCatalogSafe()
+      });
       broadcast('state:update', getFullState());
       return res;
     } catch (err) {
@@ -1104,6 +1137,12 @@ app.whenReady().then(() => {
   winHelper.start();
 
   watcher.on('state', () => {
+    const activePhase = getActivePhase();
+    const nextPhaseId = activePhase ? activePhase.id : null;
+    if (nextPhaseId && nextPhaseId !== lastAutoSyncedPhaseId) {
+      lastAutoSyncedPhaseId = nextPhaseId;
+      tryAutoSyncFilter();
+    }
     broadcast('state:update', getFullState());
   });
   watcher.on('event', (ev) => {
@@ -1127,7 +1166,12 @@ app.whenReady().then(() => {
       broadcast('market:meta', meta);
     })
     .catch(() => {});
-  marketEngine.ensureItemTranslationMap().catch(() => {});
+  marketEngine.ensureItemTranslationMap()
+    .then(() => {
+      tryAutoSyncFilter();
+      broadcast('state:update', getFullState());
+    })
+    .catch(() => {});
 
   globalShortcut.register('Alt+H', () => toggleOverlay());
   globalShortcut.register('Alt+L', () => toggleLock());

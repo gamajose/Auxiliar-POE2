@@ -23,6 +23,7 @@ const els = {
   btnPin: $('ppBtnPin'),
   btnTrade: $('ppBtnTrade'),
   btnClose: $('ppBtnClose'),
+  buildBanner: $('ppBuildBanner'),
   notice: $('ppNotice'),
   leaguePill: $('ppLeaguePill'),
   divRateVal: $('ppDivRateVal'),
@@ -58,8 +59,36 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
+function playLocalBell(match) {
+  if (!match) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const now = ctx.currentTime;
+    const tones = (match.kind === 'unique' || match.kind === 'unique_unid')
+      ? [1046.5, 1318.5, 1567.98, 2093.0]
+      : [880.0, 1174.66];
+    tones.forEach((freq, i) => {
+      const start = now + i * 0.09;
+      for (const mult of [1, 2]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * mult, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(mult === 1 ? 0.1 : 0.045, start + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.42);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.44);
+      }
+    });
+  } catch (_) {}
+}
+
 function resolveItemIcon(parsed, evalRes) {
   if (evalRes) {
+    if (evalRes.buildItemMatch && evalRes.buildItemMatch.icon) return evalRes.buildItemMatch.icon;
     if (evalRes.kind === 'skill') return window.POE_ICONS.getSkillIcon(evalRes.name);
     if (evalRes.kind === 'support') return 'assets/icons/gem-uncut-support.webp';
     if (evalRes.kind === 'gem') return 'assets/icons/gem-uncut-skill.webp';
@@ -126,13 +155,37 @@ function renderHeader() {
 
   if (ev) {
     els.buildBadge.className = `pp-build-badge ${ev.verdict || 'OK'}`;
-    const scoreTxt = (ev.kind === 'skill' || ev.kind === 'support' || ev.kind === 'currency' || ev.kind === 'map')
+    const scoreTxt = (ev.kind === 'skill' || ev.kind === 'support' || ev.kind === 'currency' || ev.kind === 'map' || ev.kind === 'unique')
       ? ev.badge
       : `${ev.badge || ev.verdict} ${ev.score}%`;
     els.buildBadge.textContent = scoreTxt;
     els.buildBadge.classList.remove('hidden');
   } else {
     els.buildBadge.classList.add('hidden');
+  }
+
+  const bm = ev && ev.buildItemMatch;
+  if (bm) {
+    const phasesTxt = Array.isArray(bm.phases) && bm.phases.length
+      ? bm.phases.map((p) => p.label || p.short).slice(0, 2).join(', ')
+      : '';
+    const nameTxt = bm.ptBrName && bm.ptBrName.toLowerCase() !== String(bm.name || '').toLowerCase()
+      ? `${bm.name} (${bm.ptBrName})`
+      : bm.name;
+    const isUniq = bm.kind === 'unique' || bm.kind === 'unique_unid';
+    els.buildBanner.className = `pp-build-banner ${isUniq ? 'unique' : 'base'}`;
+    if (bm.kind === 'unique') {
+      els.buildBanner.textContent = `★ UNIQUE DA BUILD · ${nameTxt}${phasesTxt ? ` · ${phasesTxt}` : ''}`;
+    } else if (bm.kind === 'unique_unid') {
+      els.buildBanner.textContent = `★ POSSÍVEL UNIQUE DA BUILD: ${nameTxt} — IDENTIFIQUE!${phasesTxt ? ` (${phasesTxt})` : ''}`;
+    } else if (bm.kind === 'base') {
+      els.buildBanner.textContent = `★ ITEM DO SET ATUAL · ${nameTxt}`;
+    } else {
+      els.buildBanner.textContent = `★ BASE DA BUILD · ${nameTxt}${phasesTxt ? ` (${phasesTxt})` : ''}`;
+    }
+  } else {
+    els.buildBanner.className = 'pp-build-banner hidden';
+    els.buildBanner.textContent = '';
   }
 
   const meta = state.marketMeta || {};
@@ -399,6 +452,9 @@ window.poeHud.onPricePopupState((payload) => {
   setNotice(payload.notice || '', Boolean(payload.noticeError));
   setLoading(Boolean(payload.loading));
   renderMarketResult();
+  if (payload.playLocalChime && payload.soundEnabled !== false && state.evalResult && state.evalResult.buildItemMatch) {
+    playLocalBell(state.evalResult.buildItemMatch);
+  }
 });
 
 window.poeHud.onMarketLoading((info) => {

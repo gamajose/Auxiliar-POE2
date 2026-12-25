@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://cdn.mobalytics.gg; style-src 'self' 'unsafe-inline'; script-src 'self';" />
   <title>POE2 Price Check</title>
   <link rel="stylesheet" href="price-popup.css" />
 </head>
@@ -33,6 +33,9 @@
         </button>
       </div>
     </div>
+
+    <!-- Build Item Match Banner (Unique / Recommended Set Base) -->
+    <div id="ppBuildBanner" class="pp-build-banner hidden"></div>
 
     <!-- Notice / Tip Banner (e.g. ground item / no item under cursor) -->
     <div id="ppNotice" class="pp-notice hidden"></div>

@@ -304,16 +304,17 @@ html, body {
   flex: 1;
 }
 
-.gear-slot.area-weapon { grid-column: 1; grid-row: 1 / span 2; }
-.gear-slot.area-gloves { grid-column: 1; grid-row: 3; }
-.gear-slot.area-boots  { grid-column: 1; grid-row: 4; }
-.gear-slot.area-helmet { grid-column: 2; grid-row: 1; }
-.gear-slot.area-body   { grid-column: 2; grid-row: 2 / span 2; }
-.gear-slot.area-belt   { grid-column: 2; grid-row: 4; }
-.gear-slot.area-amulet { grid-column: 3; grid-row: 1; }
-.gear-slot.area-ring1  { grid-column: 3; grid-row: 2; }
-.gear-slot.area-ring2  { grid-column: 3; grid-row: 3; }
-.gear-slot.area-flask  { grid-column: 3; grid-row: 4; }
+.gear-slot.area-weapon  { grid-column: 1; grid-row: 1; }
+.gear-slot.area-offhand { grid-column: 1; grid-row: 2; }
+.gear-slot.area-gloves  { grid-column: 1; grid-row: 3; }
+.gear-slot.area-boots   { grid-column: 1; grid-row: 4; }
+.gear-slot.area-helmet  { grid-column: 2; grid-row: 1; }
+.gear-slot.area-body    { grid-column: 2; grid-row: 2 / span 2; }
+.gear-slot.area-belt    { grid-column: 2; grid-row: 4; }
+.gear-slot.area-amulet  { grid-column: 3; grid-row: 1; }
+.gear-slot.area-ring1   { grid-column: 3; grid-row: 2; }
+.gear-slot.area-ring2   { grid-column: 3; grid-row: 3; }
+.gear-slot.area-flask   { grid-column: 3; grid-row: 4; }
 
 .gear-slot.slot-tall .gear-slot-art {
   width: 64px;
@@ -394,6 +395,27 @@ html, body {
 .gear-slot-badge.OK { background: rgba(245, 158, 11, 0.25); color: #fde68a; }
 .gear-slot-badge.SKIP { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
 .gear-slot-badge.EMPTY { background: rgba(148, 163, 184, 0.14); color: #64748b; }
+.gear-slot-badge.UNIQUE { background: rgba(249, 115, 22, 0.28); color: #fdba74; border: 1px solid rgba(249, 115, 22, 0.5); }
+
+.gear-slot.has-guide-unique.empty {
+  border-color: rgba(249, 115, 22, 0.45);
+  background: radial-gradient(circle at 50% 30%, rgba(249, 115, 22, 0.12), var(--slot-bg));
+}
+
+.gear-slot-target {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--gold);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+
+.gear-slot-target.is-unique {
+  color: #fb923c;
+}
 
 .gear-slot-art {
   width: 44px;
@@ -832,10 +854,70 @@ html, body {
 
 .pill-em { background: rgba(16, 185, 129, 0.18); color: #34d399; }
 .pill-gold { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+.pill-unique { background: rgba(249, 115, 22, 0.22); color: #fdba74; border: 1px solid rgba(249, 115, 22, 0.45); }
 .pill-cyan { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
 .pill-purple { background: rgba(192, 132, 252, 0.18); color: #d8b4fe; }
 .pill-red { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
 .pill-dim { background: rgba(148, 163, 184, 0.14); color: var(--muted); }
+
+.unique-chip.active-phase {
+  border-color: rgba(249, 115, 22, 0.65);
+  background: rgba(249, 115, 22, 0.18);
+  color: #fed7aa;
+}
+
+.unique-chip.other-phase {
+  border-color: rgba(192, 132, 252, 0.4);
+  background: rgba(192, 132, 252, 0.12);
+  color: #e9d5ff;
+}
+
+.unique-phase-tag {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #cbd5e1;
+}
+
+.guide-item-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fdba74;
+  margin-bottom: 2px;
+}
+
+.filter-rules-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.filter-rule-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+
+.filter-rule-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.filter-rule-desc {
+  font-size: 11px;
+  color: var(--muted);
+}
 
 /* Passive Tree Nodes with Real PoE 2 Icons */
 .node-chip {
