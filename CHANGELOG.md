@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.2] - 2026-12-25
+
+### Fixed
+- **Auto-migração de BaseTypes renomeados no patch 1.0.0c do PoE 2** (`src/core/filter-generator.js`): substitui automaticamente `"Crimson Copper"`, `"Crimson Leather"` e `"Crimson Silver"` por `"Sanguar Resin"`, `"Sanguar Thread"` e `"Sanguar Oil"` ao incorporar filtros base do FilterBlade/NeverSink anteriores ao patch 1.0.1, eliminando erro na linha 2538 ao carregar `POE2_BuildHud.filter`.
+
 ## [0.7.1] - 2026-12-25
 
 ### Fixed
