@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1] - 2026-12-25
+
+### Fixed
+- **Erros de parâmetro ao carregar `POE2_BuildHud.filter` no Path of Exile 2** (`src/core/filter-generator.js`):
+  - Substituído `Class == "Uncut Skill Gems" "Uncut Support Gems" "Uncut Spirit Gems"` (classes inexistentes no parser do PoE 2) por `BaseType "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"` (padrão oficial do NeverSink/PoE 2).
+  - Substituído `Rarity >= Magic` por `Rarity Magic Rare` (o parser do PoE 2 aceita enumeração de raridades sem operador `>=`).
+  - Adicionada validação contra a lista oficial `VALID_POE2_FILTER_CLASSES` antes de emitir qualquer linha `Class ==` para evitar erros de parâmetro com classes inexistentes.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added
