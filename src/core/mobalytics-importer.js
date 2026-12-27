@@ -4,6 +4,8 @@ const { DEFAULT_BUILD } = require('./default-build');
 const { normalizeItemClass } = require('./ptbr-dict');
 const { isOfficialBuildFile, parseOfficialBuildFile } = require('./build-planner');
 const { isMobalyticsState, parseMobalyticsState } = require('./mobalytics-variants');
+const { isMaxrollProfile, parseMaxrollProfile } = require('./maxroll-importer');
+const { isPobPayload, parsePobCode } = require('./pob-importer');
 
 /**
  * Known PoE 2 skill / support keywords for smart text & DOM extraction
@@ -146,12 +148,22 @@ function parseImportedPayload(input, meta = {}) {
     return normalizeBuildSchema(parseMobalyticsState(input, meta));
   }
 
+  // 2b. Maxroll PoE 2 planner profile JSON
+  if (isMaxrollProfile(input)) {
+    return normalizeBuildSchema(parseMaxrollProfile(input, meta.maxrollDb || {}, meta));
+  }
+
+  // 2c. Path of Building 2 share code (base64url zlib) or XML
+  if (typeof input === 'string' && isPobPayload(input)) {
+    return normalizeBuildSchema(parsePobCode(input, meta));
+  }
+
   // 3. Already structured HUD object
   if (typeof input === 'object' && Array.isArray(input.phases)) {
     return normalizeBuildSchema({ ...input, sourceUrl: input.sourceUrl || meta.sourceUrl || '' });
   }
 
-  // 3. JSON string (HUD format)
+  // 3b. JSON string (HUD format or Maxroll profile JSON)
   if (typeof input === 'string') {
     const trimmed = input.trim();
     if (trimmed.startsWith('{')) {
@@ -159,6 +171,9 @@ function parseImportedPayload(input, meta = {}) {
         const parsed = JSON.parse(trimmed);
         if (isOfficialBuildFile(parsed)) {
           return normalizeBuildSchema(parseOfficialBuildFile(parsed, meta));
+        }
+        if (isMaxrollProfile(parsed)) {
+          return normalizeBuildSchema(parseMaxrollProfile(parsed, meta.maxrollDb || {}, meta));
         }
         if (parsed && Array.isArray(parsed.phases)) {
           return normalizeBuildSchema({ ...parsed, sourceUrl: parsed.sourceUrl || meta.sourceUrl || '' });
@@ -175,9 +190,9 @@ function parseImportedPayload(input, meta = {}) {
   const domUniques = (typeof input === 'object' && Array.isArray(input.uniques)) ? input.uniques : [];
 
   const cleanTitle = title
-    .replace(/\s*[-|•]\s*Mobalytics.*$/i, '')
-    .replace(/\s*PoE 2 Build Guide.*$/i, '')
-    .trim() || 'Mobalytics PoE 2 Build';
+    .replace(/\s*[-|•]\s*(Mobalytics|Maxroll\.gg|Maxroll|Icy Veins|PoE2DB|PoE-Vault|Fextralife).*$/i, '')
+    .replace(/\s*(?:PoE\s*2\s*)?Build Guide.*$/i, '')
+    .trim() || 'PoE 2 Build';
 
   // Detect ascendancy
   const combined = `${cleanTitle}\n${rawText}`;
@@ -275,31 +290,52 @@ function parseImportedPayload(input, meta = {}) {
 }
 
 /**
- * Script executed inside the user-opened Mobalytics BrowserWindow ONLY when
- * the user clicks "Capturar Build". Reads visible rendered DOM — zero bypass.
+ * Script executed inside an open build-guide BrowserWindow (Mobalytics, Maxroll,
+ * pobb.in, or any other PoE 2 guide site) ONLY when importing or clicking "Capturar Build".
+ * Reads visible rendered DOM / preloaded page data — zero bypass.
  */
 const MOBALYTICS_CAPTURE_SCRIPT = `(() => {
   const title = (document.querySelector('h1')?.innerText || document.title || '').trim();
   const url = window.location.href;
 
-  // Guide pages ship the whole build (variants, gems, gear, trees) as preloaded state.
+  // 1. Mobalytics guide pages ship the whole build (variants, gems, gear, trees) as preloaded state.
   const preloaded = window.__PRELOADED_STATE__;
   if (preloaded && preloaded.poe2State) {
     return { title, url, state: { poe2State: preloaded.poe2State } };
   }
 
+  // 2. Maxroll PoE 2 build guides / planner embeds expose data-poe2-profile on planner blocks or links.
+  const plannerEl = document.querySelector('[data-poe2-id="planner"][data-poe2-profile]');
+  if (plannerEl) {
+    const pid = plannerEl.getAttribute('data-poe2-profile');
+    if (pid) return { title, url, maxrollProfileId: pid };
+  }
+  const plannerLink = Array.from(document.querySelectorAll('a[href*="/poe2/planner/"], a[href*="/poe2/pob/"]'))
+    .map((a) => (a.getAttribute('href') || '').match(/\\/poe2\\/(?:planner|pob)\\/([a-z0-9]{6,16})/i))
+    .find((m) => m && !/^(community|new)$/i.test(m[1]));
+  if (plannerLink) {
+    return { title, url, maxrollProfileId: plannerLink[1] };
+  }
+
+  // 3. Embedded pobb.in link on any guide page
+  const pobLink = Array.from(document.querySelectorAll('a[href*="pobb.in/"]'))
+    .map((a) => a.href)
+    .find((h) => /^https?:\\/\\/(?:www\\.)?pobb\\.in\\/[A-Za-z0-9_-]{4,40}\\/?$/i.test(h));
+  if (pobLink) {
+    return { title, url, pobbinUrl: pobLink };
+  }
+
   const text = (document.body?.innerText || '').slice(0, 60000);
 
-  // Best-effort extraction of skill gem groups from rendered DOM cards/images
+  // 4. Best-effort extraction of skill gem groups from rendered DOM cards/images
   const skills = [];
   const seen = new Set();
 
-  // Look for gem group containers (common across Mobalytics PoE2 build pages)
   const candidates = document.querySelectorAll('[class*="gem"], [class*="skill"], [class*="Skill"], section, article');
   for (const el of candidates) {
     const imgs = Array.from(el.querySelectorAll('img[alt]'))
       .map((img) => (img.getAttribute('alt') || '').trim())
-      .filter((alt) => alt.length >= 3 && alt.length <= 40 && !/^(mobalytics|logo|icon|avatar|poe|path of exile|ranger|pathfinder)/i.test(alt));
+      .filter((alt) => alt.length >= 3 && alt.length <= 40 && !/^(mobalytics|maxroll|logo|icon|avatar|poe|path of exile|ranger|pathfinder|presentation)/i.test(alt));
 
     if (imgs.length >= 2 && imgs.length <= 7) {
       const main = imgs[0];
@@ -314,11 +350,11 @@ const MOBALYTICS_CAPTURE_SCRIPT = `(() => {
     }
   }
 
-  // Extract unique item names if shown with unique-colored badges or img alts
+  // Extract unique item names if shown with unique-colored badges or data attributes
   const uniques = [];
-  const uniqueNodes = document.querySelectorAll('[class*="unique"], [style*="af6025"]');
+  const uniqueNodes = document.querySelectorAll('[class*="unique"], [style*="af6025"], [data-poe2-id*="Unique"]');
   for (const n of uniqueNodes) {
-    const t = (n.innerText || '').trim().split('\\n')[0];
+    const t = (n.getAttribute('data-poe2-text') || n.innerText || '').trim().split('\\n')[0];
     if (t && t.length >= 3 && t.length <= 36 && !uniques.includes(t)) {
       uniques.push(t);
     }
@@ -327,9 +363,12 @@ const MOBALYTICS_CAPTURE_SCRIPT = `(() => {
   return { title, url, text, skills: skills.slice(0, 10), uniques: uniques.slice(0, 10) };
 })();`;
 
+const UNIVERSAL_CAPTURE_SCRIPT = MOBALYTICS_CAPTURE_SCRIPT;
+
 module.exports = {
   normalizeBuildSchema,
   parseImportedPayload,
   MOBALYTICS_CAPTURE_SCRIPT,
+  UNIVERSAL_CAPTURE_SCRIPT,
   KNOWN_WEAPONS
 };

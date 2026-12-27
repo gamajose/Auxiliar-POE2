@@ -34,7 +34,9 @@ const {
   parseOfficialBuildFile,
   computePassiveProgress
 } = require('../core/build-planner');
-const { parseImportedPayload, MOBALYTICS_CAPTURE_SCRIPT } = require('../core/mobalytics-importer');
+const { parseImportedPayload, normalizeBuildSchema, UNIVERSAL_CAPTURE_SCRIPT } = require('../core/mobalytics-importer');
+const { isMaxrollUrl, fetchMaxrollBuild } = require('../core/maxroll-importer');
+const { isPobbinUrl, isPobPayload, fetchPobbinBuild } = require('../core/pob-importer');
 const { WinInputHelper } = require('./win-input-helper');
 const { selectActivePhase } = require('../core/phase-selector');
 const { collectBuildGearTargets } = require('../core/item-catalog');
@@ -83,17 +85,96 @@ function getActivePhase() {
   return selectActivePhase(store.getActiveBuild(), watcher ? watcher.getState() : {}, store.getSettings());
 }
 
-const MOBALYTICS_BUILD_URL = /^https:\/\/(www\.)?mobalytics\.gg\/poe-2\/builds\//i;
+const MOBALYTICS_BUILD_URL = /^https?:\/\/(?:www\.)?mobalytics\.gg\/poe-2\/(?:builds\/|profile\/[^/]+\/builds\/)/i;
+const HTTP_URL_RX = /^https?:\/\/[^\s]+$/i;
+
+function commitImportedBuild(build, replaceBuildId = null) {
+  const normalized = normalizeBuildSchema(build);
+  store.upsertBuild(normalized);
+  if (replaceBuildId && replaceBuildId !== normalized.id) store.removeBuild(replaceBuildId);
+  store.updateSettings({ phaseOverride: 'auto' });
+  tryAutoSyncPlanner();
+  tryAutoSyncFilter();
+  broadcast('state:update', getFullState());
+  return {
+    ok: true,
+    build: {
+      id: normalized.id,
+      name: normalized.name,
+      phases: normalized.phases.length,
+      source: normalized.source || 'web'
+    }
+  };
+}
 
 /**
- * Loads a Mobalytics guide in a hidden window, reads the page's build state and saves it.
+ * Resolves a captured page snapshot (from embedded browser or hidden window) into a HUD build.
+ */
+async function resolveCapturedSnapshot(snapshot, fallbackUrl = '') {
+  const sourceUrl = (snapshot && snapshot.url) || fallbackUrl || '';
+  if (snapshot && snapshot.maxrollProfileId) {
+    return fetchMaxrollBuild(sourceUrl, {
+      cacheDir: store ? store.dataDir : null,
+      profileIdOverride: snapshot.maxrollProfileId
+    });
+  }
+  if (snapshot && snapshot.pobbinUrl) {
+    return fetchPobbinBuild(snapshot.pobbinUrl);
+  }
+  return parseImportedPayload(snapshot, { sourceUrl });
+}
+
+/**
+ * Imports a PoE 2 build from any supported URL:
+ *  - Maxroll (`maxroll.gg/poe2/build-guides/...`, `maxroll.gg/poe2/planner/...`, `maxroll.gg/poe2/pob/...`)
+ *  - Mobalytics (`mobalytics.gg/poe-2/builds/...`, `mobalytics.gg/poe-2/profile/.../builds/...`)
+ *  - pobb.in (`pobb.in/<id>`)
+ *  - Any other PoE 2 build guide URL (hidden BrowserWindow smart DOM / embedded planner capture)
+ *
  * `replaceBuildId`: an older saved copy of the same guide to drop once the new one is in.
  */
-async function importMobalyticsUrl(url, replaceBuildId = null) {
+async function importBuildUrl(url, replaceBuildId = null) {
   const target = String(url || '').trim();
-  if (!MOBALYTICS_BUILD_URL.test(target)) {
-    return { ok: false, error: 'Link inválido' };
+  if (!target) {
+    return { ok: false, error: 'Cole o link da build' };
   }
+
+  // If the user pasted a raw PoB2 code in the URL field, parse it directly.
+  if (isPobPayload(target)) {
+    try {
+      const build = parseImportedPayload(target);
+      return commitImportedBuild(build, replaceBuildId);
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  }
+
+  if (!HTTP_URL_RX.test(target)) {
+    return { ok: false, error: 'Link inválido (use https://...)' };
+  }
+
+  // 1. Maxroll (fast direct API fetch — supports build guides, planner, PoB, passive tree)
+  if (isMaxrollUrl(target)) {
+    try {
+      const build = await fetchMaxrollBuild(target, { cacheDir: store ? store.dataDir : null });
+      return commitImportedBuild(build, replaceBuildId);
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  }
+
+  // 2. pobb.in (fast direct raw PoB2 XML fetch)
+  if (isPobbinUrl(target)) {
+    try {
+      const build = await fetchPobbinBuild(target);
+      return commitImportedBuild(build, replaceBuildId);
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  }
+
+  // 3. Mobalytics & any other PoE 2 build site (hidden BrowserWindow capture)
+  const isMoba = MOBALYTICS_BUILD_URL.test(target);
   const win = new BrowserWindow({
     show: false,
     width: 1280,
@@ -103,25 +184,34 @@ async function importMobalyticsUrl(url, replaceBuildId = null) {
   try {
     await win.loadURL(target).catch(() => {});
     let snapshot = null;
-    for (let i = 0; i < 40 && !win.isDestroyed(); i++) {
-      const ready = await win.webContents.executeJavaScript('Boolean(window.__PRELOADED_STATE__ && window.__PRELOADED_STATE__.poe2State)').catch(() => false);
-      if (ready) {
-        snapshot = await win.webContents.executeJavaScript(MOBALYTICS_CAPTURE_SCRIPT);
-        break;
+
+    if (isMoba) {
+      for (let i = 0; i < 40 && !win.isDestroyed(); i++) {
+        const ready = await win.webContents.executeJavaScript('Boolean(window.__PRELOADED_STATE__ && window.__PRELOADED_STATE__.poe2State)').catch(() => false);
+        if (ready) {
+          snapshot = await win.webContents.executeJavaScript(UNIVERSAL_CAPTURE_SCRIPT);
+          break;
+        }
+        await waitMs(500);
       }
-      await waitMs(500);
+      // Fallback to rendered DOM capture for Mobalytics profile/community pages without poe2State
+      if (!snapshot && !win.isDestroyed()) {
+        snapshot = await win.webContents.executeJavaScript(UNIVERSAL_CAPTURE_SCRIPT).catch(() => null);
+      }
+    } else {
+      // Allow client-rendered guides (React/Vue/Next) to hydrate briefly before capturing
+      await waitMs(1500);
+      if (!win.isDestroyed()) {
+        snapshot = await win.webContents.executeJavaScript(UNIVERSAL_CAPTURE_SCRIPT).catch(() => null);
+      }
     }
-    if (!snapshot || !snapshot.state) {
+
+    if (!snapshot || (!snapshot.state && !snapshot.maxrollProfileId && !snapshot.pobbinUrl && !snapshot.text && !(snapshot.skills && snapshot.skills.length))) {
       return { ok: false, error: 'Página sem dados da build' };
     }
-    const build = parseImportedPayload(snapshot, { sourceUrl: target });
-    store.upsertBuild(build);
-    if (replaceBuildId && replaceBuildId !== build.id) store.removeBuild(replaceBuildId);
-    store.updateSettings({ phaseOverride: 'auto' });
-    tryAutoSyncPlanner();
-    tryAutoSyncFilter();
-    broadcast('state:update', getFullState());
-    return { ok: true, build: { id: build.id, name: build.name, phases: build.phases.length } };
+
+    const build = await resolveCapturedSnapshot(snapshot, target);
+    return commitImportedBuild(build, replaceBuildId);
   } catch (err) {
     return { ok: false, error: err.message };
   } finally {
@@ -136,7 +226,7 @@ async function importMobalyticsUrl(url, replaceBuildId = null) {
 async function upgradeLegacyMobalyticsBuild() {
   const active = store.getActiveBuild();
   if (!active || active.source === 'mobalytics' || !MOBALYTICS_BUILD_URL.test(active.sourceUrl || '')) return;
-  const res = await importMobalyticsUrl(active.sourceUrl, active.id);
+  const res = await importBuildUrl(active.sourceUrl, active.id);
   broadcast('live:event', { type: 'build', ok: res.ok, buildName: res.ok ? res.build.name : active.name, phases: res.ok ? res.build.phases : 0, error: res.error || '' });
 }
 
@@ -552,7 +642,7 @@ function openMobalyticsWindow(targetUrl) {
   mobaWin = new BaseWindow({
     width: 1180,
     height: 780,
-    title: 'Mobalytics -> POE2 Build HUD',
+    title: 'Navegador de Builds -> POE2 Build HUD',
     backgroundColor: '#0c1018',
     autoHideMenuBar: true
   });
@@ -987,26 +1077,34 @@ function registerIpc() {
       return { ok: false, error: 'Janela fechada' };
     }
     try {
-      const snapshot = await mobaPageView.webContents.executeJavaScript(MOBALYTICS_CAPTURE_SCRIPT);
-      const build = parseImportedPayload(snapshot, { sourceUrl: snapshot.url });
-      store.upsertBuild(build);
-      tryAutoSyncPlanner();
-      broadcast('state:update', getFullState());
-      return { ok: true, build };
+      const currentUrl = mobaPageView.webContents.getURL() || '';
+      if (isMaxrollUrl(currentUrl)) {
+        const build = await fetchMaxrollBuild(currentUrl, { cacheDir: store ? store.dataDir : null });
+        return commitImportedBuild(build);
+      }
+      if (isPobbinUrl(currentUrl)) {
+        const build = await fetchPobbinBuild(currentUrl);
+        return commitImportedBuild(build);
+      }
+      const snapshot = await mobaPageView.webContents.executeJavaScript(UNIVERSAL_CAPTURE_SCRIPT);
+      const build = await resolveCapturedSnapshot(snapshot, currentUrl);
+      return commitImportedBuild(build);
     } catch (err) {
       return { ok: false, error: err.message };
     }
   });
 
-  ipcMain.handle('mobalytics:importUrl', (_e, url) => importMobalyticsUrl(url));
+  ipcMain.handle('mobalytics:importUrl', (_e, url) => importBuildUrl(url));
+  ipcMain.handle('build:importUrl', (_e, url) => importBuildUrl(url));
 
-  ipcMain.handle('build:importText', (_e, { rawText, sourceUrl }) => {
+  ipcMain.handle('build:importText', async (_e, { rawText, sourceUrl }) => {
     try {
-      const build = parseImportedPayload(rawText, { sourceUrl });
-      store.upsertBuild(build);
-      tryAutoSyncPlanner();
-      broadcast('state:update', getFullState());
-      return { ok: true, build };
+      const trimmed = String(rawText || '').trim();
+      if (HTTP_URL_RX.test(trimmed)) {
+        return await importBuildUrl(trimmed);
+      }
+      const build = parseImportedPayload(trimmed, { sourceUrl });
+      return commitImportedBuild(build);
     } catch (err) {
       return { ok: false, error: err.message };
     }
