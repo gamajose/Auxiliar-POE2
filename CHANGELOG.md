@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.0] - 2026-12-27
+
+### Added
+- **Importação nativa do Maxroll PoE 2** (`src/core/maxroll-importer.js`): suporte direto a links de guias (`maxroll.gg/poe2/build-guides/...`), planners (`maxroll.gg/poe2/planner/...`), PoB e árvore (`maxroll.gg/poe2/pob/...`, `/passive-tree/...`). Lê o perfil completo pela API pública do Maxroll Planner + banco estático (`data.min.json` e catálogo de Uniques com cache local), importando todas as etapas/passos de level (ex.: `Campaign · Level 1-22`, `22-35`, `35+`, `Maps`, `Hybrid Voltaxic`, `Hybrid Phys`), skills + suportes com ícones oficiais, equipamentos, Uniques (incluindo charms/frascos/weapon swap), prioridades de stats e árvore completa de passivas.
+- **Importação de Path of Building 2 (`pobb.in` e códigos PoB2)** (`src/core/pob-importer.js`): suporte a links `https://pobb.in/<id>` e colagem direta de códigos PoB2 (`eJx...`) ou XML, extraindo árvore de passivas, gemas/suportes, itens e Uniques.
+- **Importação universal de outros sites + Mobalytics de perfil** (`src/main/index.js`, `src/core/mobalytics-importer.js`): removida a trava que bloqueava qualquer URL fora de `mobalytics.gg/poe-2/builds/`; agora aceita também `mobalytics.gg/poe-2/profile/.../builds/...` e qualquer guia PoE 2 via captura inteligente de DOM / detecção automática de embeds do Maxroll e `pobb.in`, tanto pelo botão **Importar** quanto pelo **Capturar Build** no navegador embutido ou colando um link na área de texto.
+
+### Changed
+- **CSP e interface da aba Import** (`hub.html`, `overlay.html`, `price-popup.html`, `browser-bar.html`, `hub.js`): liberados ícones oficiais de `assets-ng.maxroll.gg` e `web.poecdn.com` no Hub, Overlay e Price Popup; atualizados títulos/placeholders e suporte a pressionar `Enter` no campo de link.
+
 ## [0.7.2] - 2026-12-25
 
 ### Fixed

@@ -1190,35 +1190,42 @@ $('btnImportBuildFile').addEventListener('click', runImportBuildFile);
 $('btnImportBuildFile2').addEventListener('click', runImportBuildFile);
 
 $('btnOpenBrowser').addEventListener('click', () => {
-  const url = $('urlInput').value.trim() || 'https://mobalytics.gg/poe-2/builds/acidic-concoction-pathfinder';
+  const url = $('urlInput').value.trim() || 'https://maxroll.gg/poe2/build-guides';
   window.poeHud.openMobalytics(url);
 });
 
-$('btnImportUrl').addEventListener('click', async () => {
+async function runImportUrl() {
   const url = $('urlInput').value.trim();
   if (!url) return;
   const btn = $('btnImportUrl');
   btn.disabled = true;
-  setStatus('importStatus', '…');
+  setStatus('importStatus', 'Importando build…');
   try {
-    const res = await window.poeHud.importMobalyticsUrl(url);
+    const res = await window.poeHud.importBuildUrl(url);
     if (res && res.ok) {
       setStatus('importStatus', `✓ ${res.build.name} · ${res.build.phases} etapas`);
-      pushFeed('BUILD', `Importada: ${res.build.name}`, 'MATCH');
+      pushFeed('BUILD', `Importada: ${res.build.name} (${res.build.phases} etapas)`, 'MATCH');
     } else {
       setStatus('importStatus', `✕ ${(res && res.error) || 'Erro'}`, true);
     }
   } finally {
     btn.disabled = false;
   }
+}
+
+$('btnImportUrl').addEventListener('click', runImportUrl);
+$('urlInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') runImportUrl();
 });
 
 $('btnImportPaste').addEventListener('click', async () => {
   const raw = $('pasteInput').value.trim();
   if (!raw) return;
+  setStatus('importStatus', 'Importando…');
   const res = await window.poeHud.importBuildText(raw, $('urlInput').value.trim());
   if (res && res.ok) {
-    setStatus('importStatus', `✓ ${res.build.name}`);
+    const phText = res.build && res.build.phases ? ` · ${res.build.phases} etapas` : '';
+    setStatus('importStatus', `✓ ${res.build.name}${phText}`);
     $('pasteInput').value = '';
     pushFeed('BUILD', `Importada: ${res.build.name}`, 'MATCH');
   } else {
