@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.1] - 2027-01-01
+
+### Added
+- `AGENTS.md` com ponteiros de navegação (`src/core/`, `src/main/`, `src/renderer/`), comandos de verificação (`npm test`) e invariantes de domínio/Git.
+- `GLOSSARY.md` com a linguagem ubíqua do projeto (`Build Plan`, `Phase`, `Client Watcher`, `Item Evaluation`, `Market Price Check`, `Hybrid Loot Filter`).
+
 ## [0.8.0] - 2026-12-27
 
 ### Added
